@@ -23,6 +23,12 @@ data.frame(
   original = basename(files),
   renamed = basename(new_files)
 )
+stopifnot(
+  !anyDuplicated(new_files),
+  !any(file.exists(new_files))
+)
+file.rename(files, new_files)
+
 
 
 
