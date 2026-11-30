@@ -62,3 +62,27 @@ download_afdc <- function(date) {
 for (i in seq_along(snapshot_dates)) {
   download_afdc(snapshot_dates[i])
 }
+
+# ============================================================
+# DFW Clean Cities Data
+
+## Renaming all files
+files <- list.files(
+  "data/data_dfwcc",
+  pattern = "^[0-9]{8}.*\\.xlsx$",
+  full.names = TRUE
+)
+dates <- substr(basename(files), 1, 8)
+new_files <- file.path(
+  dirname(files),
+  paste0("dfwcc_", dates, ".xlsx")
+)
+data.frame(
+  original = basename(files),
+  renamed = basename(new_files)
+)
+stopifnot(
+  !anyDuplicated(new_files),
+  !any(file.exists(new_files))
+)
+file.rename(files, new_files)
