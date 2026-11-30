@@ -9,6 +9,43 @@ library(purrr)
 library(ggplot2)
 
 # ============================================================
+# COMPILED DATASETS
+# Study period: September 2021 - January 2026
+# Geographic coverage: 16 DFW counties
+#
+# All compiled datasets are saved in data/data_compiled/
+#
+# dfw_ev_registrations.csv (848 x 4)
+#   Monthly EV registrations by county.
+#   Source: DFW Clean Cities.
+#
+# dfw_ev_stations.csv (47,769 x 10)
+#   Individual charging station locations and port counts
+#   by month. Intended for station-level mapping.
+#   Source: AFDC.
+#
+# dfw_ev_infrastructure.csv (848 x 7)
+#   Monthly charging station and port counts by county.
+#   Aggregated from dfw_ev_stations.
+#
+# dfw_ev_monthly.csv (848 x 9)
+#   Combined EV registration and infrastructure data
+#   for all 53 monthly snapshots.
+#
+# dfw_ev_annual.csv (80 x 10)
+#   Annual January snapshots from 2022 to 2026.
+#   PRIMARY DATASET FOR THE FINAL PROJECT.
+#
+# Notes:
+# - Missing county-month infrastructure observations are
+#   retained as NA rather than replaced with zero.
+# - June 2024 EV registrations were corrected for verified
+#   double counting in the original DFWCC workbook.
+# - January 2022 EV registration report is dated Jan 11,
+#   while the corresponding AFDC snapshot is dated Jan 1.
+
+
+# ============================================================
 # DFW Clean Cities Data
 
 ## Listing registration datasets
@@ -286,3 +323,87 @@ anyDuplicated(
   dfw_ev_stations[c("Station_ID", "Month")]
 )
 
+## Aggregating charging infrastructure by county and month
+dfw_ev_infrastructure <- dfw_ev_stations %>%
+  group_by(County, Month) %>%
+  summarise(
+    Charging_Stations = n_distinct(Station_ID),
+    Level1_Ports = sum(Level1_Ports, na.rm = TRUE),
+    Level2_Ports = sum(Level2_Ports, na.rm = TRUE),
+    DC_Fast_Ports = sum(DC_Fast_Ports, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    Charging_Ports = Level1_Ports +
+      Level2_Ports +
+      DC_Fast_Ports
+  )
+
+## Completing absent county-month combinations
+dfw_ev_infrastructure <- dfw_ev_infrastructure %>%
+  complete(
+    County = dfw_counties,
+    Month = sort(unique(dfw_ev_registrations$Month))
+  ) %>%
+  arrange(Month, County)
+
+dim(dfw_ev_infrastructure)
+table(dfw_ev_infrastructure$County)
+colSums(is.na(dfw_ev_infrastructure))
+
+## Exporting compiled AFDC datasets
+write_csv(
+  dfw_ev_stations,
+  "data/data_compiled/dfw_ev_stations.csv"
+)
+
+write_csv(
+  dfw_ev_infrastructure,
+  "data/data_compiled/dfw_ev_infrastructure.csv"
+)
+
+
+# ============================================================
+# Combining EV Registration and Charging Infrastructure Data
+
+dfw_ev_monthly <- dfw_ev_registrations %>%
+  left_join(
+    dfw_ev_infrastructure,
+    by = c("County", "Month")
+  ) %>%
+  arrange(Month, County)
+
+View(dfw_ev_monthly)
+dim(dfw_ev_monthly)
+colSums(is.na(dfw_ev_monthly))
+
+
+## Extracting annual January snapshots
+dfw_ev_annual <- dfw_ev_monthly %>%
+  filter(format(Month, "%m") == "01") %>%
+  mutate(Year = as.integer(format(Month, "%Y"))) %>%
+  arrange(Year, County)
+
+View(dfw_ev_annual)
+dim(dfw_ev_annual)
+table(dfw_ev_annual$Year)
+colSums(is.na(dfw_ev_annual))
+
+## Final data integrity checks
+stopifnot(
+  nrow(dfw_ev_monthly) == 848,
+  nrow(dfw_ev_annual) == 80,
+  anyDuplicated(dfw_ev_monthly[c("County", "Month")]) == 0,
+  anyDuplicated(dfw_ev_annual[c("County", "Year")]) == 0
+)
+
+## Exporting monthly and annual compiled datasets
+write_csv(
+  dfw_ev_monthly,
+  "data/data_compiled/dfw_ev_monthly.csv"
+)
+
+write_csv(
+  dfw_ev_annual,
+  "data/data_compiled/dfw_ev_annual.csv"
+)
