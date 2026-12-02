@@ -5,83 +5,70 @@ library(ggplot2)
 library(plotly)
 library(dplyr)
 library(readr)
-library(lubridate)
 library(sf)
 library(leaflet)
 library(scales)
 library(DT)
+library(tigris)
 
-source("R_codes/chart9_scatter.R")
-source("R_codes/chart18_bubble.R")
-source("R_codes/chart5_circular_area.R")
-source("R_codes/mapping_data.R")
+# Chart scripts use compiled CSVs, not cleaning_data.R.
+source("R_codes/chart_scatter.R")
+source("R_codes/chart_bubble.R")
+source("R_codes/chart_circular.R")
 
-# Transform sf object to WGS84 (EPSG:4326) for Leaflet compatibility
-dfw_map_leaflet <- sf::st_transform(dfw_map, 4326)
+# One row per county and January snapshot; income is a fixed ACS 2024 measure.
+dashboard_data <- read_csv("data/data_compiled/dfw_ev_annual.csv",
+                           show_col_types = FALSE) %>%
+  left_join(read_csv("data/data_compiled/dfw_counties_income.csv",
+                     show_col_types = FALSE), by = "County") %>%
+  mutate(EV_per_Port = if_else(Charging_Ports > 0,
+                               EV_Registrations / Charging_Ports, NA_real_))
 
-# Combine county-level snapshot datasets (unchanged logic)
-dashboard_data <- dfw_county_adoption %>%
-  left_join(
-    dfw_ev_stations_counts,
-    by = "County"
-  ) %>%
-  left_join(
-    dfw_ev_ports_counts,
-    by = "County"
-  ) %>%
-  left_join(
-    dfw_counties_income,
-    by = "County"
-  )
+stopifnot(nrow(dashboard_data) == 80,
+          anyDuplicated(dashboard_data[c("County", "Year")]) == 0,
+          !anyNA(dashboard_data$median_household_income))
 
-# Summary table (unchanged logic)
-dashboard_table <- dashboard_data %>%
-  transmute(
-    County,
-    `EV Registrations` = `Electric Vehicles`,
-    `Total Vehicles` = `All Vehicles`,
-    `Adoption Rate` = `Adoption Rate`,
-    `Charging Stations` = charging_stations,
-    `Charging Ports` = charging_ports
-  ) %>%
-  arrange(County)
+income_range <- c(floor(min(dashboard_data$median_household_income) / 5000) * 5000,
+                  ceiling(max(dashboard_data$median_household_income) / 5000) * 5000)
 
-# Historical charging stations opened over time from AFDC CSV
-stations_history_raw <- readr::read_csv(
-  "data/electric_fuel_stations_historical_day_20260101.csv",
-  show_col_types = FALSE
-) %>%
-  mutate(
-    open_date = suppressWarnings(as.Date(`Open Date`)),
-    open_year = year(open_date)
-  ) %>%
-  filter(!is.na(open_date), open_year >= 2005, open_year <= 2026)
+# Prefer a local boundary file if available, otherwise retrieve from Census.
+boundary_file <- "data/data_compiled/dfw_counties.geojson"
+if (file.exists(boundary_file)) {
+  dfw_map_leaflet <- st_read(boundary_file, quiet = TRUE) %>%
+    select(County) %>% st_transform(4326)
+} else {
+  options(tigris_use_cache = TRUE)
+  dfw_map_leaflet <- tigris::counties(state = "TX", cb = TRUE, year = 2025) %>%
+    filter(NAME %in% dashboard_data$County) %>%
+    select(County = NAME) %>% st_transform(4326)
+}
+stopifnot(nrow(dfw_map_leaflet) == 16,
+          setequal(dfw_map_leaflet$County, dashboard_data$County))
+map_bounds <- st_bbox(dfw_map_leaflet)
 
-stations_yearly <- stations_history_raw %>%
-  count(open_year, name = "new_stations") %>%
-  arrange(open_year) %>%
-  mutate(cumulative_stations = cumsum(new_stations))
-
-# Map variable choices
 map_metric_choices <- c(
-  "EV Adoption Rate" = "adoption_rate",
-  "EV Registrations" = "electric_vehicles",
-  "Charging Stations" = "charging_stations",
-  "Charging Ports" = "charging_ports",
-  "Median Household Income" = "median_household_income"
+  "EV Registrations" = "EV_Registrations",
+  "Charging Stations" = "Charging_Stations",
+  "Charging Ports" = "Charging_Ports",
+  "EVs per Charging Port" = "EV_per_Port",
+  "Median Household Income (2024 ACS)" = "median_household_income"
 )
 
-format_metric_values <- function(x, metric) {
-  switch(
-    metric,
-    adoption_rate = paste0(format(round(x * 100, 1), nsmall = 1), "%"),
-    median_household_income = paste0("$", format(round(x, 0), big.mark = ",")),
-    format(round(x, 0), big.mark = ",")
-  )
+metric_formatter <- function(metric) {
+  switch(metric,
+         median_household_income = label_dollar(accuracy = 1),
+         EV_per_Port = label_number(accuracy = 0.1),
+         label_comma(accuracy = 1))
 }
-
+format_metric_values <- function(x, metric) {
+  ifelse(is.na(x), "N/A", metric_formatter(metric)(x))
+}
 get_metric_label <- function(metric) {
   names(map_metric_choices)[match(metric, map_metric_choices)]
+}
+# Do not turn an entirely missing selection into zero.
+reported_sum <- function(x) {
+  if (!length(x) || all(is.na(x))) NA_real_ else sum(x, na.rm = TRUE)
 }
 
 # bslib theme using your Quattrocento typography and purple palette
@@ -139,11 +126,18 @@ ui <- page_navbar(
     ),
     hr(),
     sliderInput(
+      "year_filter", "January snapshot:",
+      min = min(dashboard_data$Year), max = max(dashboard_data$Year),
+      value = max(dashboard_data$Year), step = 1, sep = "",
+      animate = animationOptions(interval = 1200, loop = TRUE)
+    ),
+    hr(),
+    sliderInput(
       inputId = "income_filter",
-      label = "Median Household Income (USD):",
-      min = 60000,
-      max = 130000,
-      value = c(60000, 130000),
+      label = "Median Household Income (2020–2024 ACS, USD):",
+      min = income_range[1],
+      max = income_range[2],
+      value = income_range,
       step = 5000,
       pre = "$",
       sep = ",",
@@ -153,12 +147,14 @@ ui <- page_navbar(
     hr(),
     radioButtons(
       inputId = "timeseries_metric",
-      label = "Charging Stations Over Time:",
+      label = "Historical measure:",
       choices = c(
-        "Cumulative Stations" = "cumulative_stations",
-        "New Stations Opened / Year" = "new_stations"
+        "Reported Charging Stations" = "Charging_Stations",
+        "Reported Charging Ports" = "Charging_Ports",
+        "EV Registrations" = "EV_Registrations",
+        "Indexed EV and Port Growth" = "indexed"
       ),
-      selected = "cumulative_stations"
+      selected = "indexed"
     )
   ),
   
@@ -174,61 +170,63 @@ ui <- page_navbar(
         theme = "primary"
       ),
       value_box(
-        title = "Average Adoption Rate",
-        value = textOutput("vb_avg_adoption"),
+        title = "Reported Charging Ports",
+        value = textOutput("vb_total_ports"),
         showcase = bs_icon("speedometer2"),
         theme = "purple"
       ),
       value_box(
-        title = "Total Charging Stations",
+        title = "Reported Charging Stations",
         value = textOutput("vb_total_stations"),
         showcase = bs_icon("lightning-charge-fill"),
         theme = "secondary"
       )
     ),
+    textOutput("coverage_note"),
     br(),
     navset_card_tab(
       full_screen = TRUE,
       nav_panel(
-        title = "Chart 9",
+        title = "Demand vs. Supply",
         h3(
-          "EV Adoption Rates vs. EV Charging Availability",
+          "EV Registrations vs. EV Charging Availability",
           class = "chart-title"
         ),
         p(
-          "Across the selected DFW counties, as of January 1, 2026",
+          "Across selected counties for the selected January snapshot",
           class = "chart-subtitle"
         ),
-        plotlyOutput("chart9_output", height = "500px"),
+        plotlyOutput("chart_scatter_output", height = "500px"),
         p(
-          "Sources: DFW Clean Cities EV Registration Report; Alternative Fuels Data Center (AFDC), January 1, 2026.",
+          "Sources: DFW Clean Cities and AFDC, selected January snapshot.",
           class = "chart-caption"
         )
       ),
       nav_panel(
-        title = "Chart 18",
+        title = "Income & EVs",
         h3(
-          "EV Adoption Rates vs. Median Household Income",
+          "EV Registrations vs. Median Household Income",
           class = "chart-title"
         ),
         p(
           "Bubble size represents the number of public EV charging stations across the selected DFW counties.",
           class = "chart-subtitle"
         ),
-        plotlyOutput("chart18_output", height = "500px"),
+        plotlyOutput("chart_bubble_output", height = "500px"),
         p(
-          "Sources: U.S. Census Bureau (2020–2024 ACS); DFW Clean Cities EV Registration Report and AFDC (January 1, 2026).",
+          "Income: 2020–2024 ACS (fixed for all years); EV data: selected January snapshot.",
           class = "chart-caption"
         )
       ),
       nav_panel(
-        title = "Chart 5",
+        title = "County Comparison",
         div(
-          style = "max-width: 900px; margin: 0 auto;",
-          plotOutput(
-            "chart5_output",
+          style = "width: 100%; max-width: 1000px; margin: 0 auto;",
+          plotlyOutput(
+            "chart_circular_output",
             width = "100%",
-            height = "670px"
+            height = "750px",
+            fill = FALSE
           )
         )
       )
@@ -249,13 +247,13 @@ ui <- page_navbar(
         inputId = "map_metric",
         label = "Map Measure:",
         choices = map_metric_choices,
-        selected = "adoption_rate",
+        selected = "EV_Registrations",
         width = "100%"
       ),
       selectizeInput(
         inputId = "map_counties",
         label = "Filter Map Counties (leave blank for all):",
-        choices = sort(unique(dfw_map_leaflet$county)),
+        choices = sort(unique(dfw_map_leaflet$County)),
         selected = character(0),
         multiple = TRUE,
         options = list(plugins = list("remove_button")),
@@ -287,7 +285,7 @@ ui <- page_navbar(
         card_header("Interactive DFW County Choropleth Map"),
         leafletOutput("dfw_leaflet_map", height = "500px"),
         p(
-          "Hover or click any county for details. Boundaries: U.S. Census Bureau (tigris); EV & AFDC data as of January 1, 2026.",
+          "Hover or click any county for details. Gray = missing data. Map colors use the full 2022–2026 range.",
           class = "chart-caption"
         )
       ),
@@ -307,14 +305,15 @@ ui <- page_navbar(
     title = "Charging Over Time",
     card(
       full_screen = TRUE,
-      card_header("Historical EV Charging Station Openings Over Time"),
+      card_header("EV Demand and Charging Infrastructure Over Time"),
       p(
-        "Tracking station opening dates from the AFDC historical dataset (2005–2026).",
+        "January snapshots, 2022–2026. County and income filters apply; the year slider does not.",
         class = "chart-subtitle"
       ),
       plotlyOutput("timeseries_output", height = "500px"),
+      textOutput("history_note"),
       p(
-        "Source: Alternative Fuels Data Center (AFDC) Historical Station Dataset (`Open Date`).",
+        "Sources: DFW Clean Cities and AFDC. Reported totals omit missing observations; indexed growth uses only counties with complete EV and port data in all five years.",
         class = "chart-caption"
       )
     )
@@ -323,312 +322,215 @@ ui <- page_navbar(
 
 server <- function(input, output, session) {
   observeEvent(input$reset_counties, {
-    updateSelectizeInput(
-      session,
-      "county_filter",
-      selected = character(0)
-    )
-    updateSliderInput(
-      session,
-      "income_filter",
-      value = c(60000, 130000)
-    )
+    updateSelectizeInput(session, "county_filter", selected = character(0))
+    updateSelectizeInput(session, "map_counties", selected = character(0))
+    updateSliderInput(session, "income_filter", value = income_range)
   })
   
-  filtered_data <- reactive({
+  # All years for the selected counties and income range.
+  filtered_history <- reactive({
     req(input$income_filter)
-    data <- dashboard_data
+    data <- dashboard_data %>%
+      filter(between(median_household_income, input$income_filter[1],
+                     input$income_filter[2]))
     if (length(input$county_filter) > 0) {
-      data <- data %>%
-        filter(County %in% input$county_filter)
+      data <- filter(data, County %in% input$county_filter)
     }
-    data <- data %>%
-      filter(
-        median_household_income >= input$income_filter[1],
-        median_household_income <= input$income_filter[2]
-      )
     data
   })
   
-  # Shared reactive spatial dataset for Map tab
+  filtered_data <- reactive({
+    req(input$year_filter)
+    filtered_history() %>% filter(Year == input$year_filter)
+  })
+  
   filtered_map_sf <- reactive({
-    req(input$map_metric, input$income_filter)
-    sf_obj <- dfw_map_leaflet %>%
-      filter(
-        median_household_income >= input$income_filter[1],
-        median_household_income <= input$income_filter[2]
-      )
-    
+    data <- filtered_data()
     if (length(input$map_counties) > 0) {
-      sf_obj <- sf_obj %>% filter(county %in% input$map_counties)
-    } else if (length(input$county_filter) > 0) {
-      sf_obj <- sf_obj %>% filter(county %in% input$county_filter)
+      data <- filter(data, County %in% input$map_counties)
     }
-    
-    sf_obj
+    dfw_map_leaflet %>% inner_join(data, by = "County")
   })
   
-  # Dynamic Value Boxes (Overview tab)
   output$vb_total_evs <- renderText({
-    format(sum(filtered_data()$`Electric Vehicles`, na.rm = TRUE), big.mark = ",")
+    format_metric_values(reported_sum(filtered_data()$EV_Registrations), "EV_Registrations")
   })
-  
-  output$vb_avg_adoption <- renderText({
-    avg_rate <- mean(filtered_data()$`Adoption Rate`, na.rm = TRUE)
-    if (is.nan(avg_rate)) return("0.0%")
-    paste0(format(round(avg_rate * 100, 1), nsmall = 1), "%")
+  output$vb_total_ports <- renderText({
+    format_metric_values(reported_sum(filtered_data()$Charging_Ports), "Charging_Ports")
   })
-  
   output$vb_total_stations <- renderText({
-    format(sum(filtered_data()$charging_stations, na.rm = TRUE), big.mark = ",")
+    format_metric_values(reported_sum(filtered_data()$Charging_Stations), "Charging_Stations")
+  })
+  output$coverage_note <- renderText({
+    data <- filtered_data()
+    paste0("January ", input$year_filter, " | Infrastructure reported for ",
+           sum(!is.na(data$Charging_Ports)), " of ", nrow(data),
+           " selected counties. Missing observations are not treated as zero.")
   })
   
-  # Dynamic Value Boxes (Map tab)
-  output$vb_map_counties <- renderText({
-    nrow(filtered_map_sf())
-  })
-  
+  output$vb_map_counties <- renderText(nrow(filtered_map_sf()))
   output$vb_map_metric_title <- renderText({
     paste("Median", get_metric_label(input$map_metric))
   })
-  
   output$vb_map_median <- renderText({
-    sf_obj <- filtered_map_sf()
-    if (nrow(sf_obj) == 0) return("N/A")
-    vals <- sf::st_drop_geometry(sf_obj)[[input$map_metric]]
-    med_val <- stats::median(vals, na.rm = TRUE)
-    format_metric_values(med_val, input$map_metric)
+    req(input$map_metric)
+    vals <- st_drop_geometry(filtered_map_sf())[[input$map_metric]]
+    format_metric_values(median(vals, na.rm = TRUE), input$map_metric)
   })
   
-  # Interactive Leaflet Map
+  # Initialize map once; update polygons without resetting zoom during animation.
   output$dfw_leaflet_map <- renderLeaflet({
+    leaflet() %>% addTiles() %>%
+      fitBounds(map_bounds[["xmin"]], map_bounds[["ymin"]],
+                map_bounds[["xmax"]], map_bounds[["ymax"]])
+  })
+  outputOptions(output, "dfw_leaflet_map", suspendWhenHidden = FALSE)
+  observe({
+    req(input$map_metric)
     sf_obj <- filtered_map_sf()
     metric <- input$map_metric
     metric_label <- get_metric_label(metric)
-    vals <- sf::st_drop_geometry(sf_obj)[[metric]]
-    
-    pal <- colorNumeric(
-      palette = "Purples",
-      domain = vals,
-      na.color = "#eeeeee"
-    )
-    
-    label_format_fn <- switch(
-      metric,
-      adoption_rate = label_percent(accuracy = 0.1),
-      median_household_income = label_dollar(accuracy = 1),
-      label_comma(accuracy = 1)
-    )
-    
+    vals <- st_drop_geometry(sf_obj)[[metric]]
+    domain <- dashboard_data[[metric]]
+    domain <- domain[is.finite(domain)]
+    proxy <- leafletProxy("dfw_leaflet_map", session = session) %>%
+      clearShapes() %>% clearControls()
+    if (nrow(sf_obj) == 0 || length(domain) == 0) return(invisible(NULL))
+    pal <- colorNumeric("Purples", domain = domain, na.color = "#eeeeee")
     popups <- sprintf(
-      "<strong>%s County</strong><br/>%s: %s<br/>EV Registrations: %s<br/>Adoption Rate: %s<br/>Charging Stations: %s<br/>Median Income: %s",
-      sf_obj$county,
-      metric_label,
-      format_metric_values(vals, metric),
-      format(sf_obj$electric_vehicles, big.mark = ","),
-      paste0(format(round(sf_obj$adoption_rate * 100, 1), nsmall = 1), "%"),
-      format(sf_obj$charging_stations, big.mark = ","),
-      paste0("$", format(round(sf_obj$median_household_income, 0), big.mark = ","))
+      "<strong>%s County</strong><br/>January %s<br/>%s: %s<br/>EV Registrations: %s<br/>Charging Stations: %s<br/>Charging Ports: %s<br/>EVs per Port: %s<br/>Median Income (2024 ACS): %s",
+      sf_obj$County, sf_obj$Year, metric_label, format_metric_values(vals, metric),
+      format_metric_values(sf_obj$EV_Registrations, "EV_Registrations"),
+      format_metric_values(sf_obj$Charging_Stations, "Charging_Stations"),
+      format_metric_values(sf_obj$Charging_Ports, "Charging_Ports"),
+      format_metric_values(sf_obj$EV_per_Port, "EV_per_Port"),
+      format_metric_values(sf_obj$median_household_income, "median_household_income")
+    )
+    proxy %>%
+      addPolygons(data = sf_obj, fillColor = pal(vals), weight = 1.5,
+                  color = "#4A235A", fillOpacity = 0.8,
+                  highlightOptions = highlightOptions(weight = 3, color = "#262626",
+                                                      fillOpacity = 0.92, bringToFront = TRUE),
+                  popup = popups,
+                  label = paste0(sf_obj$County, ": ", format_metric_values(vals, metric))) %>%
+      addLegend(pal = pal, values = c(domain, NA_real_), opacity = 0.85,
+                title = metric_label, position = "bottomright", na.label = "Missing",
+                labFormat = labelFormat(
+                  prefix = if (metric == "median_household_income") "$" else "",
+                  digits = if (metric == "EV_per_Port") 1 else 0))
+  })
+  
+  output$map_top10_chart <- renderPlotly({
+    metric <- input$map_metric
+    req(metric)
+    metric_label <- get_metric_label(metric)
+    top_df <- st_drop_geometry(filtered_map_sf()) %>%
+      mutate(metric_val = .data[[metric]]) %>%
+      filter(!is.na(metric_val)) %>%
+      arrange(desc(metric_val)) %>% slice_head(n = 10) %>%
+      mutate(county_ord = factor(County, levels = rev(County)),
+             hover_text = paste0(County, " County<br>", metric_label, ": ",
+                                 format_metric_values(metric_val, metric)))
+    validate(need(nrow(top_df) > 0, "No reported values for this selection."))
+    p_top <- ggplot(top_df, aes(x = metric_val, y = county_ord, text = hover_text)) +
+      geom_col(fill = "#551A8B") +
+      scale_x_continuous(labels = metric_formatter(metric)) +
+      labs(x = metric_label, y = NULL) +
+      theme_minimal(base_family = "Quattrocento", base_size = 14)
+    ggplotly(p_top, tooltip = "text") %>%
+      plotly::layout(font = list(family = "Quattrocento", size = 12))
+  })
+  
+  # Reuse the plot objects defined in the renamed chart scripts.
+  output$chart_scatter_output <- renderPlotly({
+    chart_scatter_interactive
+  })
+  output$chart_bubble_output <- renderPlotly({
+    data <- filtered_data() %>% filter(!is.na(Charging_Stations))
+    validate(need(nrow(data) > 0, "No reported charging stations for this selection."))
+    p <- chart_bubble
+    p$data <- data
+    p <- p + labs(title = NULL, subtitle = NULL, caption = NULL)
+    ggplotly(p, tooltip = "text")
+  })
+  output$chart_circular_output <- renderPlotly({
+    data <- filtered_data()
+    
+    validate(
+      need(nrow(data) > 0, "No counties match the filters.")
     )
     
-    leaflet(sf_obj) %>%
-      addTiles() %>%
-      addPolygons(
-        fillColor = ~pal(vals),
-        weight = 1.5,
-        opacity = 1,
-        color = "#4A235A",
-        fillOpacity = 0.8,
-        highlightOptions = highlightOptions(
-          weight = 3,
-          color = "#262626",
-          fillOpacity = 0.92,
-          bringToFront = TRUE
-        ),
-        popup = popups,
-        label = ~paste0(county, ": ", format_metric_values(vals, metric))
-      ) %>%
-      addLegend(
-        pal = pal,
-        values = ~vals,
-        opacity = 0.85,
-        title = metric_label,
-        position = "bottomright",
-        labFormat = labelFormat(
-          transform = function(x) {
-            if (identical(metric, "adoption_rate")) round(x * 100, 1) else x
-          },
-          suffix = if (identical(metric, "adoption_rate")) "%" else ""
-        )
-      )
+    make_chart_circular(data, dashboard_data)
   })
   
-  # Companion Top-10 Bar Chart on Map Tab
-  output$map_top10_chart <- renderPlotly({
-    sf_obj <- filtered_map_sf()
-    metric <- input$map_metric
-    metric_label <- get_metric_label(metric)
-    
-    top_df <- sf::st_drop_geometry(sf_obj) %>%
-      mutate(metric_val = .data[[metric]]) %>%
-      arrange(desc(metric_val)) %>%
-      slice_head(n = 10) %>%
-      mutate(
-        county_ord = factor(county, levels = rev(county)),
-        hover_text = paste0(
-          county, " County<br>",
-          metric_label, ": ", format_metric_values(metric_val, metric)
-        )
-      )
-    
-    p_top <- ggplot(
-      top_df,
-      aes(x = metric_val, y = county_ord, text = hover_text)
-    ) +
-      geom_col(fill = "#551A8B") +
-      labs(
-        x = metric_label,
-        y = NULL
-      ) +
-      theme_minimal(base_family = "Quattrocento", base_size = 14)
-    
-    ggplotly(p_top, tooltip = "text") %>%
-      plotly::layout(
-        font = list(family = "Quattrocento", size = 12),
-        xaxis = list(title = list(font = list(size = 13))),
-        yaxis = list(title = list(font = list(size = 13)))
-      )
+  # For indexed comparisons, keep the same counties in every year.
+  matched_history <- reactive({
+    filtered_history() %>% group_by(County) %>%
+      filter(n_distinct(Year) == n_distinct(dashboard_data$Year),
+             all(!is.na(Charging_Ports)), all(!is.na(EV_Registrations))) %>%
+      ungroup()
   })
-  
-  # Chart 9
-  output$chart9_output <- renderPlotly({
-    chart9_filtered <- chart9 %+% filtered_data() +
-      labs(
-        title = NULL,
-        subtitle = NULL,
-        caption = NULL
-      )
-    ggplotly(
-      chart9_filtered,
-      tooltip = "text"
-    ) %>%
-      plotly::layout(
-        font = list(
-          family = "Quattrocento",
-          size = 13
-        ),
-        xaxis = list(
-          title = list(font = list(size = 15)),
-          tickfont = list(size = 12)
-        ),
-        yaxis = list(
-          title = list(font = list(size = 15)),
-          tickfont = list(size = 12)
-        )
-      )
-  })
-  
-  # Chart 18
-  output$chart18_output <- renderPlotly({
-    chart18_filtered <- chart18 %+% filtered_data() +
-      labs(
-        title = NULL,
-        subtitle = NULL,
-        caption = NULL
-      )
-    ggplotly(
-      chart18_filtered,
-      tooltip = "text"
-    ) %>%
-      plotly::layout(
-        font = list(
-          family = "Quattrocento",
-          size = 13
-        ),
-        xaxis = list(
-          title = list(font = list(size = 15)),
-          tickfont = list(size = 12)
-        ),
-        yaxis = list(
-          title = list(font = list(size = 15)),
-          tickfont = list(size = 12)
-        )
-      )
-  })
-  
-  # Chart 5
-  output$chart5_output <- renderPlot({
-    circular_area_chart
-  }, res = 96)
-  
-  # Time-Series Chart (Open Date from AFDC CSV)
-  output$timeseries_output <- renderPlotly({
-    metric_col <- input$timeseries_metric
-    y_label <- if (identical(metric_col, "cumulative_stations")) {
-      "Cumulative Charging Stations"
+  output$history_note <- renderText({
+    if (identical(input$timeseries_metric, "indexed")) {
+      paste0("Common coverage: ", n_distinct(matched_history()$County),
+             " of ", n_distinct(filtered_history()$County), " selected counties.")
     } else {
-      "New Stations Opened"
+      "Hover over each year to see how many counties contributed to the reported total."
     }
-    
-    p_ts <- ggplot(
-      stations_yearly,
-      aes(
-        x = open_year,
-        y = .data[[metric_col]],
-        group = 1,
-        text = paste0(
-          "Year: ", open_year,
-          "<br>", y_label, ": ", format(.data[[metric_col]], big.mark = ",")
-        )
-      )
-    ) +
-      geom_line(color = "#551A8B", linewidth = 1.2) +
-      geom_point(color = "#9A32CD", size = 2.5) +
-      labs(
-        x = "Year Opened",
-        y = y_label
-      ) +
+  })
+  output$timeseries_output <- renderPlotly({
+    metric <- input$timeseries_metric
+    req(metric)
+    if (metric == "indexed") {
+      data <- matched_history()
+      validate(need(nrow(data) > 0, "No selected counties have complete coverage across all years."))
+      totals <- data %>% group_by(Year) %>%
+        summarise(EVs = sum(EV_Registrations), Ports = sum(Charging_Ports), .groups = "drop") %>%
+        arrange(Year)
+      validate(need(totals$EVs[1] > 0 && totals$Ports[1] > 0, "A positive baseline is needed."))
+      ts <- totals %>% mutate(EVs = 100 * EVs / first(EVs), Ports = 100 * Ports / first(Ports)) %>%
+        tidyr::pivot_longer(c(EVs, Ports), names_to = "Series", values_to = "Index")
+      p <- ggplot(ts, aes(Year, Index, color = Series, group = Series,
+                          text = paste0("January ", Year, "<br>", Series, ": ", round(Index, 1)))) +
+        geom_line(linewidth = 1.2) + geom_point(size = 2.5) +
+        scale_color_manual(values = c(EVs = "#551A8B", Ports = "#C05C9B"),
+                           labels = c(EVs = "EV Registrations", Ports = "Charging Ports")) +
+        labs(x = "January snapshot", y = "Index (2022 = 100)", color = NULL)
+    } else {
+      data <- filtered_history()
+      validate(need(nrow(data) > 0, "No counties match the filters."))
+      y_label <- get_metric_label(metric)
+      ts <- data %>% group_by(Year) %>%
+        summarise(Value = reported_sum(.data[[metric]]),
+                  Coverage = sum(!is.na(.data[[metric]])), Selected = n(), .groups = "drop") %>%
+        arrange(Year)
+      p <- ggplot(ts, aes(Year, Value, group = 1,
+                          text = paste0("January ", Year, "<br>", y_label, ": ",
+                                        format_metric_values(Value, metric), "<br>Reported: ",
+                                        Coverage, " / ", Selected, " counties"))) +
+        geom_line(color = "#551A8B", linewidth = 1.2) +
+        geom_point(color = "#9A32CD", size = 2.5) +
+        scale_y_continuous(labels = label_comma()) +
+        labs(x = "January snapshot", y = y_label)
+    }
+    p <- p + scale_x_continuous(breaks = sort(unique(dashboard_data$Year))) +
       theme_minimal(base_family = "Quattrocento", base_size = 15)
-    
-    ggplotly(p_ts, tooltip = "text") %>%
-      plotly::layout(
-        font = list(family = "Quattrocento", size = 13),
-        xaxis = list(title = list(font = list(size = 15)), tickfont = list(size = 12)),
-        yaxis = list(title = list(font = list(size = 15)), tickfont = list(size = 12))
-      )
+    ggplotly(p, tooltip = "text") %>% plotly::layout(font = list(family = "Quattrocento", size = 13))
   })
   
-  # Table
   output$county_table <- renderDT({
-    datatable(
-      dashboard_table,
-      rownames = FALSE,
-      options = list(
-        pageLength = 16,
-        lengthChange = FALSE,
-        ordering = TRUE,
-        searching = TRUE,
-        scrollX = TRUE,
-        dom = "ft"
-      )
-    ) %>%
-      formatRound(
-        columns = c(
-          "EV Registrations",
-          "Total Vehicles",
-          "Charging Stations",
-          "Charging Ports"
-        ),
-        digits = 0
-      ) %>%
-      formatPercentage(
-        columns = "Adoption Rate",
-        digits = 1
-      )
+    table <- filtered_data() %>% transmute(
+      County, `EV Registrations` = EV_Registrations,
+      `Charging Stations` = Charging_Stations, `Charging Ports` = Charging_Ports,
+      `EVs per Port` = EV_per_Port, `Median Income (2024 ACS)` = median_household_income
+    ) %>% arrange(County)
+    datatable(table, rownames = FALSE,
+              options = list(pageLength = 16, lengthChange = FALSE,
+                             ordering = TRUE, searching = TRUE, scrollX = TRUE, dom = "ft")) %>%
+      formatRound(c("EV Registrations", "Charging Stations", "Charging Ports"), digits = 0) %>%
+      formatRound("EVs per Port", digits = 1) %>%
+      formatCurrency("Median Income (2024 ACS)", digits = 0)
   }, server = FALSE)
 }
 
-shinyApp(
-  ui = ui,
-  server = server
-)
+shinyApp(ui = ui, server = server)

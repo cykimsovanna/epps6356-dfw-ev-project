@@ -407,3 +407,40 @@ write_csv(
   dfw_ev_annual,
   "data/data_compiled/dfw_ev_annual.csv"
 )
+
+# ============================================================
+# Census Socioeconomic Data
+
+## Median household income (2020–2024 ACS)
+dfw_counties_income <- get_acs(
+  geography = "county",
+  variables = "B19013_001",
+  state = "TX",
+  county = dfw_counties,
+  year = 2024,
+  survey = "acs5"
+) %>%
+  mutate(
+    County = sub(" County, Texas$", "", NAME)
+  ) %>%
+  select(
+    County,
+    median_household_income = estimate
+  )
+
+## Checking integrity
+View(dfw_counties_income)
+dim(dfw_counties_income)
+colSums(is.na(dfw_counties_income))
+
+stopifnot(
+  nrow(dfw_counties_income) == 16,
+  !anyNA(dfw_counties_income),
+  anyDuplicated(dfw_counties_income$County) == 0
+)
+
+## Exporting income data
+write_csv(
+  dfw_counties_income,
+  "data/data_compiled/dfw_counties_income.csv"
+)
