@@ -12,30 +12,37 @@ library(ggplot2)
 # COMPILED DATASETS
 # Study period: September 2021 - January 2026
 # Geographic coverage: 16 DFW counties
-#
+
 # All compiled datasets are saved in data/data_compiled/
-#
+
 # dfw_ev_registrations.csv (848 x 4)
 #   Monthly EV registrations by county.
 #   Source: DFW Clean Cities.
-#
+
 # dfw_ev_stations.csv (47,769 x 10)
 #   Individual charging station locations and port counts
 #   by month. Intended for station-level mapping.
 #   Source: AFDC.
-#
+
 # dfw_ev_infrastructure.csv (848 x 7)
 #   Monthly charging station and port counts by county.
 #   Aggregated from dfw_ev_stations.
-#
+
 # dfw_ev_monthly.csv (848 x 9)
 #   Combined EV registration and infrastructure data
 #   for all 53 monthly snapshots.
-#
+
 # dfw_ev_annual.csv (80 x 10)
 #   Annual January snapshots from 2022 to 2026.
-#   PRIMARY DATASET FOR THE FINAL PROJECT.
-#
+#   Base dataset for historical EV and infrastructure analysis.
+
+# dfw_ev_analysis.csv (80 x 24)
+#   Final county-year analytical dataset, 2022-2026.
+#   Combines EV registrations, charging infrastructure,
+#   population, density, income, housing characteristics,
+#   and derived population-adjusted indicators.
+#   PRIMARY DATASET FOR ANALYSIS AND FINAL DASHBOARD.
+
 # Notes:
 # - Missing county-month infrastructure observations are
 #   retained as NA rather than replaced with zero.
@@ -43,7 +50,13 @@ library(ggplot2)
 #   double counting in the original DFWCC workbook.
 # - January 2022 EV registration report is dated Jan 11,
 #   while the corresponding AFDC snapshot is dated Jan 1.
-
+# - Population estimates are from July of the preceding year
+#   (2025 Census Population Estimates vintage).
+# - County land areas are based on 2025 TIGER boundaries.
+# - Income and housing characteristics are from the
+#   2020-2024 ACS 5-year estimates, held constant across years.
+# - EV registrations per 1,000 residents should not be
+#   interpreted as the EV adoption rate.
 
 # ============================================================
 # DFW Clean Cities Data
@@ -428,7 +441,7 @@ dfw_counties_income <- get_acs(
     median_household_income = estimate
   )
 
-## Checking integrity
+### Checking integrity
 View(dfw_counties_income)
 dim(dfw_counties_income)
 colSums(is.na(dfw_counties_income))
@@ -439,8 +452,323 @@ stopifnot(
   anyDuplicated(dfw_counties_income$County) == 0
 )
 
-## Exporting income data
+## Population
+population_url <- paste0(
+  "https://www2.census.gov/programs-surveys/popest/",
+  "datasets/2020-2025/counties/totals/",
+  "co-est2025-alldata.csv"
+)
+
+population_counties <- read_csv(
+  "data/data_compiled/dfw_ev_annual.csv",
+  show_col_types = FALSE
+) %>%
+  distinct(County) %>%
+  pull(County)
+
+dfw_counties_population <- read_csv(
+  population_url,
+  locale = locale(encoding = "ISO-8859-1"),
+  show_col_types = FALSE
+) %>%
+  filter(STNAME == "Texas") %>%
+  mutate(County = sub(" County$", "", CTYNAME)) %>%
+  filter(County %in% population_counties) %>%
+  select(
+    County,
+    POPESTIMATE2021:POPESTIMATE2025
+  ) %>%
+  pivot_longer(
+    cols = starts_with("POPESTIMATE"),
+    names_to = "Population_Year",
+    names_prefix = "POPESTIMATE",
+    names_transform = list(Population_Year = as.integer),
+    values_to = "Population"
+  ) %>%
+  mutate(Year = Population_Year + 1L) %>%
+  select(County, Year, Population_Year, Population) %>%
+  arrange(Year, County)
+
+### Checking integrity
+View(dfw_counties_population)
+dim(dfw_counties_population)
+table(dfw_counties_population$Year)
+colSums(is.na(dfw_counties_population))
+
+stopifnot(
+  nrow(dfw_counties_population) == 80,
+  !anyNA(dfw_counties_population),
+  all(dfw_counties_population$Population > 0),
+  anyDuplicated(
+    dfw_counties_population[c("County", "Year")]
+  ) == 0
+)
+
+## County land area (using 2025 TIGER boundaries)
+options(tigris_use_cache = TRUE)
+
+dfw_counties_land_area <- tigris::counties(
+  state = "TX",
+  cb = FALSE,
+  year = 2025
+) %>%
+  sf::st_drop_geometry() %>%
+  filter(NAME %in% dfw_counties_population$County) %>%
+  transmute(
+    County = NAME,
+    Land_Area_sq_mi = ALAND / 2589988.110336
+  ) %>%
+  arrange(County)
+
+### Checking integrity
+View(dfw_counties_land_area)
+dim(dfw_counties_land_area)
+colSums(is.na(dfw_counties_land_area))
+
+stopifnot(
+  nrow(dfw_counties_land_area) == 16,
+  !anyNA(dfw_counties_land_area),
+  all(dfw_counties_land_area$Land_Area_sq_mi > 0),
+  anyDuplicated(dfw_counties_land_area$County) == 0
+)
+
+## Calculating the annual population density
+dfw_counties_density <- dfw_counties_population %>%
+  left_join(
+    dfw_counties_land_area,
+    by = "County"
+  ) %>%
+  mutate(
+    Population_Density = Population / Land_Area_sq_mi
+  ) %>%
+  arrange(Year, County)
+
+### Checking integrity
+View(dfw_counties_density)
+dim(dfw_counties_density)
+colSums(is.na(dfw_counties_density))
+
+stopifnot(
+  nrow(dfw_counties_density) == 80,
+  !anyNA(dfw_counties_density),
+  all(dfw_counties_density$Population_Density > 0),
+  anyDuplicated(
+    dfw_counties_density[c("County", "Year")]
+  ) == 0
+)
+
+## Home-Ownership rate (using the 2020-2024 ACS data)
+dfw_counties_homeownership <- tidycensus::get_acs(
+  geography = "county",
+  variables = c(
+    Occupied_Housing = "B25003_001",
+    Owner_Occupied = "B25003_002"
+  ),
+  state = "TX",
+  county = unique(dfw_counties_population$County),
+  year = 2024,
+  survey = "acs5",
+  output = "wide"
+) %>%
+  transmute(
+    County = sub(" County, Texas$", "", NAME),
+    Occupied_Housing = Occupied_HousingE,
+    Owner_Occupied = Owner_OccupiedE,
+    Homeownership_Rate = 100 * Owner_Occupied / Occupied_Housing
+  ) %>%
+  arrange(County)
+
+### Checking integrity
+View(dfw_counties_homeownership)
+dim(dfw_counties_homeownership)
+colSums(is.na(dfw_counties_homeownership))
+
+stopifnot(
+  nrow(dfw_counties_homeownership) == 16,
+  !anyNA(dfw_counties_homeownership),
+  all(dfw_counties_homeownership$Occupied_Housing > 0),
+  all(between(dfw_counties_homeownership$Homeownership_Rate, 0, 100)),
+  anyDuplicated(dfw_counties_homeownership$County) == 0
+)
+
+## Multifamily housing share (2020–2024 ACS)
+dfw_counties_multifamily <- tidycensus::get_acs(
+  geography = "county",
+  variables = c(
+    Total_Housing = "B25024_001",
+    Units_2 = "B25024_004",
+    Units_3_4 = "B25024_005",
+    Units_5_9 = "B25024_006",
+    Units_10_19 = "B25024_007",
+    Units_20_49 = "B25024_008",
+    Units_50_Plus = "B25024_009"
+  ),
+  state = "TX",
+  county = unique(dfw_counties_population$County),
+  year = 2024,
+  survey = "acs5",
+  output = "wide"
+) %>%
+  transmute(
+    County = sub(" County, Texas$", "", NAME),
+    Total_Housing = Total_HousingE,
+    Multifamily_Units = Units_2E +
+      Units_3_4E +
+      Units_5_9E +
+      Units_10_19E +
+      Units_20_49E +
+      Units_50_PlusE,
+    Multifamily_Share = 100 * Multifamily_Units / Total_Housing
+  ) %>%
+  arrange(County)
+
+### Checking integrity
+View(dfw_counties_multifamily)
+dim(dfw_counties_multifamily)
+colSums(is.na(dfw_counties_multifamily))
+
+stopifnot(
+  nrow(dfw_counties_multifamily) == 16,
+  !anyNA(dfw_counties_multifamily),
+  all(dfw_counties_multifamily$Total_Housing > 0),
+  all(between(dfw_counties_multifamily$Multifamily_Share, 0, 100)),
+  anyDuplicated(dfw_counties_multifamily$County) == 0
+)
+
+## Combining all the housing data
+dfw_counties_housing <- dfw_counties_homeownership %>%
+  left_join(
+    dfw_counties_multifamily,
+    by = "County"
+  ) %>%
+  arrange(County)
+
+### Checking integrity
+View(dfw_counties_housing)
+dim(dfw_counties_housing)
+colSums(is.na(dfw_counties_housing))
+
+stopifnot(
+  nrow(dfw_counties_housing) == 16,
+  !anyNA(dfw_counties_housing),
+  anyDuplicated(dfw_counties_housing$County) == 0
+)
+
+## Exporting the data
 write_csv(
   dfw_counties_income,
   "data/data_compiled/dfw_counties_income.csv"
+)
+
+write_csv(
+  dfw_counties_population,
+  "data/data_compiled/dfw_counties_population.csv"
+)
+
+write_csv(
+  dfw_counties_density,
+  "data/data_compiled/dfw_counties_density.csv"
+)
+
+write_csv(
+  dfw_counties_housing,
+  "data/data_compiled/dfw_counties_housing.csv"
+)
+
+
+# ============================================================
+# Final Analytical Dataset
+# January snapshots, 2022-2026
+# 16 DFW counties, 80 county-year observations
+#
+# Population: Annual July estimates, preceding year
+# Land area: 2025 TIGER county boundaries
+# Income and housing: 2020-2024 ACS (fixed across years)
+dfw_ev_analysis <- read_csv(
+  "data/data_compiled/dfw_ev_annual.csv",
+  show_col_types = FALSE
+) %>%
+  left_join(
+    read_csv(
+      "data/data_compiled/dfw_counties_income.csv",
+      show_col_types = FALSE
+    ),
+    by = "County"
+  ) %>%
+  left_join(
+    read_csv(
+      "data/data_compiled/dfw_counties_density.csv",
+      show_col_types = FALSE
+    ),
+    by = c("County", "Year")
+  ) %>%
+  left_join(
+    read_csv(
+      "data/data_compiled/dfw_counties_housing.csv",
+      show_col_types = FALSE
+    ),
+    by = "County"
+  ) %>%
+  arrange(Year, County)
+
+### Checking integrity
+View(dfw_ev_analysis)
+dim(dfw_ev_analysis)
+str(dfw_ev_analysis)
+colSums(is.na(dfw_ev_analysis))
+table(dfw_ev_analysis$Year)
+
+stopifnot(
+  nrow(dfw_ev_analysis) == 80,
+  ncol(dfw_ev_analysis) == 21,
+  anyDuplicated(
+    dfw_ev_analysis[c("County", "Year")]
+  ) == 0
+)
+
+## Calculating derived indicators
+dfw_ev_analysis <- dfw_ev_analysis %>%
+  mutate(
+    EV_per_Port = if_else(
+      Charging_Ports > 0,
+      EV_Registrations / Charging_Ports,
+      NA_real_
+    ),
+    EV_per_1000 = 1000 * EV_Registrations / Population,
+    Ports_per_1000 = 1000 * Charging_Ports / Population
+  )
+
+### Checking integrity
+View(dfw_ev_analysis)
+dim(dfw_ev_analysis)
+colSums(is.na(dfw_ev_analysis))
+
+stopifnot(
+  nrow(dfw_ev_analysis) == 80,
+  ncol(dfw_ev_analysis) == 24,
+  all(dfw_ev_analysis$Population > 0),
+  !anyNA(dfw_ev_analysis$EV_per_1000),
+  anyDuplicated(
+    dfw_ev_analysis[c("County", "Year")]
+  ) == 0
+)
+
+## Final analytical dataset validation
+stopifnot(
+  nrow(dfw_ev_analysis) == 80,
+  ncol(dfw_ev_analysis) == 24,
+  n_distinct(dfw_ev_analysis$County) == 16,
+  all(table(dfw_ev_analysis$Year) == 16),
+  anyDuplicated(
+    dfw_ev_analysis[c("County", "Year")]
+  ) == 0
+)
+
+### Checking missing observations
+colSums(is.na(dfw_ev_analysis))
+
+## Exporting the final analytical dataset
+write_csv(
+  dfw_ev_analysis,
+  "data/data_compiled/dfw_ev_analysis.csv"
 )
