@@ -171,17 +171,22 @@ make_chart_circular <- function(
       orientation = "h",
       x = 0.5,
       xanchor = "center",
-      y = -0.08
+      y = -0.10,
+      yanchor = "Top"
     ),
     
-    margin = list(l = 120, r = 120, t = 85, b = 125),
+    margin = list(l = 120, r = 120, t = 85, b = 180),
     
     annotations = list(
       list(
-        x = 0.5,
-        y = -0.18,
+        x = 0,
+        y = 0,
         xref = "paper",
         yref = "paper",
+        xanchor = "left",
+        yanchor = "top",
+        yshift = -110,
+        align = "left",
         text = paste0(
           "Each metric is scaled to its maximum across all county-years.",
           "<br>Hover over each point to view actual values.",

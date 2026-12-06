@@ -149,7 +149,7 @@ make_chart_bubble <- function(
   )
   
   chart_annotations <- list(list(
-    x = 0, y = -0.24, xref = "paper", yref = "paper",
+    x = 0, y = 0, yshift = -75, yanchor = "top", xref = "paper", yref = "paper",
     text = chart_notes, showarrow = FALSE,
     xanchor = "left", align = "left", font = list(size = 11)
   ))

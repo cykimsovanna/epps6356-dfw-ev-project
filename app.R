@@ -113,7 +113,7 @@ ev_bs_theme <- bs_theme(
 )
 
 ui <- page_navbar(
-  title = "DFW Electric Vehicle Dashboard",
+  title = "North Central Texas EV Dashboard",
   theme = ev_bs_theme,
   fillable = FALSE,
   header = tags$head(
@@ -247,19 +247,7 @@ ui <- page_navbar(
         title = "Annual Growth",
         layout_columns(
           fill = FALSE,
-          col_widths = c(6, 3, 3),
-          sliderInput(
-            "bubble_year", "Ending year:",
-            min = 2023,
-            max = 2026,
-            value = 2026,
-            step = 1,
-            sep = "",
-            animate = animationOptions(
-              interval = 1500,
-              loop = TRUE
-            )
-          ),
+          col_widths = c(6, 6),
           selectInput(
             "bubble_view", "Viewing range:",
             choices = c(
@@ -314,11 +302,6 @@ ui <- page_navbar(
           )
         )
       )
-    ),
-    br(),
-    card(
-      card_header("Statistics on EV Registrations & Public Charging Infrastructure Across DFW Counties"),
-      DTOutput("county_table")
     )
   ),
   
@@ -332,18 +315,11 @@ ui <- page_navbar(
         label = "Map Measure:",
         choices = map_metric_choices,
         selected = "ev_registrations",
-        width = "100%"
+        width = "50%"
       ),
-      selectizeInput(
-        inputId = "map_counties",
-        label = "Filter Map Counties (leave blank for all):",
-        choices = sort(unique(dfw_map_leaflet$county)),
-        selected = character(0),
-        multiple = TRUE,
-        options = list(plugins = list("remove_button")),
-        width = "100%"
-      )
+      div()
     ),
+    
     layout_columns(
       fill = FALSE,
       col_widths = c(6, 6),
@@ -415,13 +391,33 @@ ui <- page_navbar(
         class = "chart-caption"
       )
     )
+  ),
+  
+  nav_panel(
+    title = "County Statistics",
+    card(
+      full_screen = TRUE,
+      fill = FALSE,
+      card_header("County-Level Statistics"),
+      card_body(
+        gap = "0.25rem",
+        p(
+          "County-level measurements for the selected January snapshot. Click on rows to highlight counties for comparison.",
+          class = "chart-subtitle",
+          style = "margin: 0;"
+        ),
+        DTOutput("county_table", fill = FALSE)
+      ),
+      card_footer(
+        "Sources: DFW Clean Cities, AFDC and U.S. Census Bureau."
+      )
+    )
   )
 )
 
 server <- function(input, output, session) {
   observeEvent(input$reset_counties, {
     updateSelectizeInput(session, "county_filter", selected = character(0))
-    updateSelectizeInput(session, "map_counties", selected = character(0))
   })
   
   ## All years for the selected counties
@@ -439,11 +435,8 @@ server <- function(input, output, session) {
   })
   
   filtered_map_sf <- reactive({
-    data <- filtered_data()
-    if (length(input$map_counties) > 0) {
-      data <- filter(data, county %in% input$map_counties)
-    }
-    dfw_map_leaflet %>% inner_join(data, by = "county")
+    dfw_map_leaflet %>%
+      inner_join(filtered_data(), by = "county")
   })
   
   output$vb_total_evs <- renderText({
@@ -571,19 +564,23 @@ server <- function(input, output, session) {
   
   
   ## Annual growth bubble chart
+  ## Annual growth bubble chart
   output$chart_bubble_output <- renderPlotly({
-    
-    req(input$bubble_year, input$bubble_view)
-    
+    req(input$year_filter, input$bubble_view)
+    validate(
+      need(
+        input$year_filter > 2022,
+        "Select a year from 2023 onward to view annual growth."
+      )
+    )
     make_chart_bubble(
       data = filtered_history(),
       reference_data = dashboard_data,
-      end_year = input$bubble_year,
+      end_year = input$year_filter,
       view_mode = input$bubble_view,
       show_labels = input$bubble_labels
     )
   })
-  
   
   ## Circular area chart
   
@@ -751,6 +748,7 @@ server <- function(input, output, session) {
     datatable(
       table,
       rownames = FALSE,
+      selection = "multiple",
       options = list(
         pageLength = 16,
         lengthChange = FALSE,
