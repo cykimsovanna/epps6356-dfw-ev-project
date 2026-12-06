@@ -1,4 +1,4 @@
-County,Month,Charging_Stations,Level1_Ports,Level2_Ports,DC_Fast_Ports,Charging_Ports
+county,month,charging_stations,level1_ports,level2_ports,dc_fast_ports,charging_ports
 Collin,2021-09-01,105,1,222,13,236
 Dallas,2021-09-01,287,3,610,26,639
 Denton,2021-09-01,47,0,90,16,106

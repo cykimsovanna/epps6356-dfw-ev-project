@@ -1,4 +1,4 @@
-County,Occupied_Housing,Owner_Occupied,Homeownership_Rate,Total_Housing,Multifamily_Units,Multifamily_Share
+county,occupied_housing,owner_occupied,homeownership_rate,total_housing,multifamily_units,multifamily_share
 Collin,416646,268813,64.51832010867739,437396,122024,27.897831713138665
 Dallas,982737,498911,50.767499341125855,1064965,455116,42.735301160132025
 Denton,360392,235923,65.4628848587094,376754,97843,25.969996337132454

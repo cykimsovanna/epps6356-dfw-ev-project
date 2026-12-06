@@ -1,4 +1,4 @@
-County,Year,Population_Year,Population,Land_Area_sq_mi,Population_Density
+county,year,population_year,population,land_area_sq_mi,population_density
 Collin,2022,2021,1114667,841.5128804267953,1324.5988575179829
 Dallas,2022,2021,2589912,873.1878544054817,2966.042171719585
 Denton,2022,2021,944283,878.7615950502321,1074.561070168323

@@ -1,4 +1,4 @@
-Station_ID,Latitude,Longitude,Level1_Ports,Level2_Ports,DC_Fast_Ports,Snapshot_Date,Month,County,GEOID
+station_id,latitude,longitude,level1_ports,level2_ports,dc_fast_ports,snapshot_date,month,county,geoid
 102446,33.0787,-96.8196,NA,NA,12,2021-09-01,2021-09-01,Collin,48085
 104962,33.192521,-96.637849,NA,2,NA,2021-09-01,2021-09-01,Collin,48085
 105274,33.092753,-96.824797,NA,1,NA,2021-09-01,2021-09-01,Collin,48085

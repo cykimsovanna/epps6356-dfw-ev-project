@@ -1,4 +1,4 @@
-County,EV_Registrations,Snapshot_Date,Month,Charging_Stations,Level1_Ports,Level2_Ports,DC_Fast_Ports,Charging_Ports,Year
+county,ev_registrations,snapshot_date,month,charging_stations,level1_ports,level2_ports,dc_fast_ports,charging_ports,year
 Collin,9926,2022-01-11,2022-01-01,109,1,227,14,242,2022
 Dallas,12231,2022-01-11,2022-01-01,296,2,624,44,670,2022
 Denton,6846,2022-01-11,2022-01-01,51,0,98,16,114,2022

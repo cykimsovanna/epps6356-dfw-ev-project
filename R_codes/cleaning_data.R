@@ -181,18 +181,18 @@ read_dfwcc <- function(file) {
   read_excel(file, sheet = "County") %>%
     filter(County %in% dfw_counties) %>%
     select(
-      County,
-      EV_Registrations = `Grand Total`
+      county = County,
+      ev_registrations = `Grand Total`
     ) %>%
     mutate(
-      Snapshot_Date = snapshot_date,
-      Month = as.Date(format(snapshot_date, "%Y-%m-01")),
+      snapshot_date = snapshot_date,
+      month = as.Date(format(snapshot_date, "%Y-%m-01")),
       
       # Correcting verified double counting in June 2024
-      EV_Registrations = if_else(
-        Month == as.Date("2024-06-01"),
-        EV_Registrations / 2,
-        EV_Registrations
+      ev_registrations = if_else(
+        month == as.Date("2024-06-01"),
+        ev_registrations / 2,
+        ev_registrations
       )
     )
 }
@@ -202,24 +202,24 @@ dfw_ev_registrations <- map_dfr(
   dfwcc_files,
   read_dfwcc
 ) %>%
-  arrange(Month, County)
+  arrange(month, county)
 
 ## Checking integrity
 View(dfw_ev_registrations)
 dim(dfw_ev_registrations)
 str(dfw_ev_registrations)
 colSums(is.na(dfw_ev_registrations))
-table(dfw_ev_registrations$County)
-table(dfw_ev_registrations$Month)
+table(dfw_ev_registrations$county)
+table(dfw_ev_registrations$month)
 anyDuplicated(
-  dfw_ev_registrations[c("County", "Month")]
+  dfw_ev_registrations[c("county", "month")]
 )
 
 stopifnot(
   nrow(dfw_ev_registrations) == 848,
   !anyNA(dfw_ev_registrations),
   anyDuplicated(
-    dfw_ev_registrations[c("County", "Month")]
+    dfw_ev_registrations[c("county", "month")]
   ) == 0
 )
 
@@ -293,21 +293,21 @@ read_afdc <- function(file) {
       `Access Code` == "public"
     ) %>%
     select(
-      Station_ID = ID,
-      Latitude,
-      Longitude,
-      Level1_Ports = `EV Level1 EVSE Num`,
-      Level2_Ports = `EV Level2 EVSE Num`,
-      DC_Fast_Ports = `EV DC Fast Count`
+      station_id = ID,
+      latitude = Latitude,
+      longitude = Longitude,
+      level1_ports = `EV Level1 EVSE Num`,
+      level2_ports = `EV Level2 EVSE Num`,
+      dc_fast_ports = `EV DC Fast Count`
     ) %>%
     mutate(
       across(
-        c(Latitude, Longitude, Level1_Ports,
-          Level2_Ports, DC_Fast_Ports),
+        c(latitude, longitude, level1_ports,
+          level2_ports, dc_fast_ports),
         as.numeric
       ),
-      Snapshot_Date = snapshot_date,
-      Month = as.Date(format(snapshot_date, "%Y-%m-01"))
+      snapshot_date = snapshot_date,
+      month = as.Date(format(snapshot_date, "%Y-%m-01"))
     )
 }
 
@@ -316,16 +316,16 @@ afdc_stations <- map_dfr(
   afdc_files,
   read_afdc
 ) %>%
-  arrange(Month, Station_ID)
+  arrange(month, station_id)
 
 ## Checking integrity
 View(afdc_stations)
 dim(afdc_stations)
 str(afdc_stations)
 colSums(is.na(afdc_stations))
-table(afdc_stations$Month)
+table(afdc_stations$month)
 anyDuplicated(
-  afdc_stations[c("Station_ID", "Month")]
+  afdc_stations[c("station_id", "month")]
 )
 
 
@@ -342,18 +342,18 @@ tx_counties_sf <- counties(
 dfw_counties_sf <- tx_counties_sf %>%
   filter(NAME %in% dfw_counties) %>%
   select(
-    County = NAME,
-    GEOID
+    county = NAME,
+    geoid = GEOID
   ) %>%
   st_transform(crs = 4326)
 
 nrow(dfw_counties_sf)
-plot(dfw_counties_sf["County"])
+plot(dfw_counties_sf["county"])
 
 ## Converting charging stations into spatial points
 afdc_stations_sf <- afdc_stations %>%
   st_as_sf(
-    coords = c("Longitude", "Latitude"),
+    coords = c("longitude", "latitude"),
     crs = 4326,
     remove = FALSE
   )
@@ -366,43 +366,43 @@ dfw_ev_stations <- st_join(
   left = FALSE
 ) %>%
   st_drop_geometry() %>%
-  arrange(Month, County, Station_ID)
+  arrange(month, county, station_id)
 
 dim(dfw_ev_stations)
 str(dfw_ev_stations)
 colSums(is.na(dfw_ev_stations))
-table(dfw_ev_stations$County)
-table(dfw_ev_stations$Month)
+table(dfw_ev_stations$county)
+table(dfw_ev_stations$month)
 anyDuplicated(
-  dfw_ev_stations[c("Station_ID", "Month")]
+  dfw_ev_stations[c("station_id", "month")]
 )
 
 ## Aggregating charging infrastructure by county and month
 dfw_ev_infrastructure <- dfw_ev_stations %>%
-  group_by(County, Month) %>%
+  group_by(county, month) %>%
   summarise(
-    Charging_Stations = n_distinct(Station_ID),
-    Level1_Ports = sum(Level1_Ports, na.rm = TRUE),
-    Level2_Ports = sum(Level2_Ports, na.rm = TRUE),
-    DC_Fast_Ports = sum(DC_Fast_Ports, na.rm = TRUE),
+    charging_stations = n_distinct(station_id),
+    level1_ports = sum(level1_ports, na.rm = TRUE),
+    level2_ports = sum(level2_ports, na.rm = TRUE),
+    dc_fast_ports = sum(dc_fast_ports, na.rm = TRUE),
     .groups = "drop"
   ) %>%
   mutate(
-    Charging_Ports = Level1_Ports +
-      Level2_Ports +
-      DC_Fast_Ports
+    charging_ports = level1_ports +
+      level2_ports +
+      dc_fast_ports
   )
 
 ## Completing absent county-month combinations
 dfw_ev_infrastructure <- dfw_ev_infrastructure %>%
   complete(
-    County = dfw_counties,
-    Month = sort(unique(dfw_ev_registrations$Month))
+    county = dfw_counties,
+    month = sort(unique(dfw_ev_registrations$month))
   ) %>%
-  arrange(Month, County)
+  arrange(month, county)
 
 dim(dfw_ev_infrastructure)
-table(dfw_ev_infrastructure$County)
+table(dfw_ev_infrastructure$county)
 colSums(is.na(dfw_ev_infrastructure))
 
 ## Exporting compiled AFDC datasets
@@ -423,9 +423,9 @@ write_csv(
 dfw_ev_monthly <- dfw_ev_registrations %>%
   left_join(
     dfw_ev_infrastructure,
-    by = c("County", "Month")
+    by = c("county", "month")
   ) %>%
-  arrange(Month, County)
+  arrange(month, county)
 
 View(dfw_ev_monthly)
 dim(dfw_ev_monthly)
@@ -434,21 +434,21 @@ colSums(is.na(dfw_ev_monthly))
 
 ## Extracting annual January snapshots
 dfw_ev_annual <- dfw_ev_monthly %>%
-  filter(format(Month, "%m") == "01") %>%
-  mutate(Year = as.integer(format(Month, "%Y"))) %>%
-  arrange(Year, County)
+  filter(format(month, "%m") == "01") %>%
+  mutate(year = as.integer(format(month, "%Y"))) %>%
+  arrange(year, county)
 
 View(dfw_ev_annual)
 dim(dfw_ev_annual)
-table(dfw_ev_annual$Year)
+table(dfw_ev_annual$year)
 colSums(is.na(dfw_ev_annual))
 
 ## Final data integrity checks
 stopifnot(
   nrow(dfw_ev_monthly) == 848,
   nrow(dfw_ev_annual) == 80,
-  anyDuplicated(dfw_ev_monthly[c("County", "Month")]) == 0,
-  anyDuplicated(dfw_ev_annual[c("County", "Year")]) == 0
+  anyDuplicated(dfw_ev_monthly[c("county", "month")]) == 0,
+  anyDuplicated(dfw_ev_annual[c("county", "year")]) == 0
 )
 
 ## Exporting monthly and annual compiled datasets
@@ -475,10 +475,10 @@ dfw_counties_income <- get_acs(
   survey = "acs5"
 ) %>%
   mutate(
-    County = sub(" County, Texas$", "", NAME)
+    county = sub(" County, Texas$", "", NAME)
   ) %>%
   select(
-    County,
+    county,
     median_household_income = estimate
   )
 
@@ -490,7 +490,7 @@ colSums(is.na(dfw_counties_income))
 stopifnot(
   nrow(dfw_counties_income) == 16,
   !anyNA(dfw_counties_income),
-  anyDuplicated(dfw_counties_income$County) == 0
+  anyDuplicated(dfw_counties_income$county) == 0
 )
 
 ## Population
@@ -504,8 +504,8 @@ population_counties <- read_csv(
   "data/data_compiled/dfw_ev_annual.csv",
   show_col_types = FALSE
 ) %>%
-  distinct(County) %>%
-  pull(County)
+  distinct(county) %>%
+  pull(county)
 
 dfw_counties_population <- read_csv(
   population_url,
@@ -513,35 +513,35 @@ dfw_counties_population <- read_csv(
   show_col_types = FALSE
 ) %>%
   filter(STNAME == "Texas") %>%
-  mutate(County = sub(" County$", "", CTYNAME)) %>%
-  filter(County %in% population_counties) %>%
+  mutate(county = sub(" County$", "", CTYNAME)) %>%
+  filter(county %in% population_counties) %>%
   select(
-    County,
+    county,
     POPESTIMATE2021:POPESTIMATE2025
   ) %>%
   pivot_longer(
     cols = starts_with("POPESTIMATE"),
-    names_to = "Population_Year",
+    names_to = "population_year",
     names_prefix = "POPESTIMATE",
-    names_transform = list(Population_Year = as.integer),
-    values_to = "Population"
+    names_transform = list(population_year = as.integer),
+    values_to = "population"
   ) %>%
-  mutate(Year = Population_Year + 1L) %>%
-  select(County, Year, Population_Year, Population) %>%
-  arrange(Year, County)
+  mutate(year = population_year + 1L) %>%
+  select(county, year, population_year, population) %>%
+  arrange(year, county)
 
 ### Checking integrity
 View(dfw_counties_population)
 dim(dfw_counties_population)
-table(dfw_counties_population$Year)
+table(dfw_counties_population$year)
 colSums(is.na(dfw_counties_population))
 
 stopifnot(
   nrow(dfw_counties_population) == 80,
   !anyNA(dfw_counties_population),
-  all(dfw_counties_population$Population > 0),
+  all(dfw_counties_population$population > 0),
   anyDuplicated(
-    dfw_counties_population[c("County", "Year")]
+    dfw_counties_population[c("county", "year")]
   ) == 0
 )
 
@@ -554,12 +554,12 @@ dfw_counties_land_area <- tigris::counties(
   year = 2025
 ) %>%
   sf::st_drop_geometry() %>%
-  filter(NAME %in% dfw_counties_population$County) %>%
+  filter(NAME %in% dfw_counties_population$county) %>%
   transmute(
-    County = NAME,
-    Land_Area_sq_mi = ALAND / 2589988.110336
+    county = NAME,
+    land_area_sq_mi = ALAND / 2589988.110336
   ) %>%
-  arrange(County)
+  arrange(county)
 
 ### Checking integrity
 View(dfw_counties_land_area)
@@ -569,20 +569,20 @@ colSums(is.na(dfw_counties_land_area))
 stopifnot(
   nrow(dfw_counties_land_area) == 16,
   !anyNA(dfw_counties_land_area),
-  all(dfw_counties_land_area$Land_Area_sq_mi > 0),
-  anyDuplicated(dfw_counties_land_area$County) == 0
+  all(dfw_counties_land_area$land_area_sq_mi > 0),
+  anyDuplicated(dfw_counties_land_area$county) == 0
 )
 
 ## Calculating the annual population density
 dfw_counties_density <- dfw_counties_population %>%
   left_join(
     dfw_counties_land_area,
-    by = "County"
+    by = "county"
   ) %>%
   mutate(
-    Population_Density = Population / Land_Area_sq_mi
+    population_density = population / land_area_sq_mi
   ) %>%
-  arrange(Year, County)
+  arrange(year, county)
 
 ### Checking integrity
 View(dfw_counties_density)
@@ -592,9 +592,9 @@ colSums(is.na(dfw_counties_density))
 stopifnot(
   nrow(dfw_counties_density) == 80,
   !anyNA(dfw_counties_density),
-  all(dfw_counties_density$Population_Density > 0),
+  all(dfw_counties_density$population_density > 0),
   anyDuplicated(
-    dfw_counties_density[c("County", "Year")]
+    dfw_counties_density[c("county", "year")]
   ) == 0
 )
 
@@ -602,22 +602,22 @@ stopifnot(
 dfw_counties_homeownership <- tidycensus::get_acs(
   geography = "county",
   variables = c(
-    Occupied_Housing = "B25003_001",
-    Owner_Occupied = "B25003_002"
+    occupied_housing = "B25003_001",
+    owner_occupied = "B25003_002"
   ),
   state = "TX",
-  county = unique(dfw_counties_population$County),
+  county = unique(dfw_counties_population$county),
   year = 2024,
   survey = "acs5",
   output = "wide"
 ) %>%
   transmute(
-    County = sub(" County, Texas$", "", NAME),
-    Occupied_Housing = Occupied_HousingE,
-    Owner_Occupied = Owner_OccupiedE,
-    Homeownership_Rate = 100 * Owner_Occupied / Occupied_Housing
+    county = sub(" County, Texas$", "", NAME),
+    occupied_housing = occupied_housingE,
+    owner_occupied = owner_occupiedE,
+    homeownership_rate = 100 * owner_occupied / occupied_housing
   ) %>%
-  arrange(County)
+  arrange(county)
 
 ### Checking integrity
 View(dfw_counties_homeownership)
@@ -627,41 +627,41 @@ colSums(is.na(dfw_counties_homeownership))
 stopifnot(
   nrow(dfw_counties_homeownership) == 16,
   !anyNA(dfw_counties_homeownership),
-  all(dfw_counties_homeownership$Occupied_Housing > 0),
-  all(between(dfw_counties_homeownership$Homeownership_Rate, 0, 100)),
-  anyDuplicated(dfw_counties_homeownership$County) == 0
+  all(dfw_counties_homeownership$occupied_housing > 0),
+  all(between(dfw_counties_homeownership$homeownership_rate, 0, 100)),
+  anyDuplicated(dfw_counties_homeownership$county) == 0
 )
 
 ## Multifamily housing share (2020–2024 ACS)
 dfw_counties_multifamily <- tidycensus::get_acs(
   geography = "county",
   variables = c(
-    Total_Housing = "B25024_001",
-    Units_2 = "B25024_004",
-    Units_3_4 = "B25024_005",
-    Units_5_9 = "B25024_006",
-    Units_10_19 = "B25024_007",
-    Units_20_49 = "B25024_008",
-    Units_50_Plus = "B25024_009"
+    total_housing = "B25024_001",
+    units_2 = "B25024_004",
+    units_3_4 = "B25024_005",
+    units_5_9 = "B25024_006",
+    units_10_19 = "B25024_007",
+    units_20_49 = "B25024_008",
+    units_50_plus = "B25024_009"
   ),
   state = "TX",
-  county = unique(dfw_counties_population$County),
+  county = unique(dfw_counties_population$county),
   year = 2024,
   survey = "acs5",
   output = "wide"
 ) %>%
   transmute(
-    County = sub(" County, Texas$", "", NAME),
-    Total_Housing = Total_HousingE,
-    Multifamily_Units = Units_2E +
-      Units_3_4E +
-      Units_5_9E +
-      Units_10_19E +
-      Units_20_49E +
-      Units_50_PlusE,
-    Multifamily_Share = 100 * Multifamily_Units / Total_Housing
+    county = sub(" County, Texas$", "", NAME),
+    total_housing = total_housingE,
+    multifamily_units = units_2E +
+      units_3_4E +
+      units_5_9E +
+      units_10_19E +
+      units_20_49E +
+      units_50_plusE,
+    multifamily_share = 100 * multifamily_units / total_housing
   ) %>%
-  arrange(County)
+  arrange(county)
 
 ### Checking integrity
 View(dfw_counties_multifamily)
@@ -671,18 +671,18 @@ colSums(is.na(dfw_counties_multifamily))
 stopifnot(
   nrow(dfw_counties_multifamily) == 16,
   !anyNA(dfw_counties_multifamily),
-  all(dfw_counties_multifamily$Total_Housing > 0),
-  all(between(dfw_counties_multifamily$Multifamily_Share, 0, 100)),
-  anyDuplicated(dfw_counties_multifamily$County) == 0
+  all(dfw_counties_multifamily$total_housing > 0),
+  all(between(dfw_counties_multifamily$multifamily_share, 0, 100)),
+  anyDuplicated(dfw_counties_multifamily$county) == 0
 )
 
 ## Combining all the housing data
 dfw_counties_housing <- dfw_counties_homeownership %>%
   left_join(
     dfw_counties_multifamily,
-    by = "County"
+    by = "county"
   ) %>%
-  arrange(County)
+  arrange(county)
 
 ### Checking integrity
 View(dfw_counties_housing)
@@ -692,7 +692,7 @@ colSums(is.na(dfw_counties_housing))
 stopifnot(
   nrow(dfw_counties_housing) == 16,
   !anyNA(dfw_counties_housing),
-  anyDuplicated(dfw_counties_housing$County) == 0
+  anyDuplicated(dfw_counties_housing$county) == 0
 )
 
 ## Exporting the data
@@ -734,49 +734,49 @@ dfw_ev_analysis <- read_csv(
       "data/data_compiled/dfw_counties_income.csv",
       show_col_types = FALSE
     ),
-    by = "County"
+    by = "county"
   ) %>%
   left_join(
     read_csv(
       "data/data_compiled/dfw_counties_density.csv",
       show_col_types = FALSE
     ),
-    by = c("County", "Year")
+    by = c("county", "year")
   ) %>%
   left_join(
     read_csv(
       "data/data_compiled/dfw_counties_housing.csv",
       show_col_types = FALSE
     ),
-    by = "County"
+    by = "county"
   ) %>%
-  arrange(Year, County)
+  arrange(year, county)
 
 ### Checking integrity
 View(dfw_ev_analysis)
 dim(dfw_ev_analysis)
 str(dfw_ev_analysis)
 colSums(is.na(dfw_ev_analysis))
-table(dfw_ev_analysis$Year)
+table(dfw_ev_analysis$year)
 
 stopifnot(
   nrow(dfw_ev_analysis) == 80,
   ncol(dfw_ev_analysis) == 21,
   anyDuplicated(
-    dfw_ev_analysis[c("County", "Year")]
+    dfw_ev_analysis[c("county", "year")]
   ) == 0
 )
 
 ## Calculating derived indicators
 dfw_ev_analysis <- dfw_ev_analysis %>%
   mutate(
-    EV_per_Port = if_else(
-      Charging_Ports > 0,
-      EV_Registrations / Charging_Ports,
+    ev_per_port = if_else(
+      charging_ports > 0,
+      ev_registrations / charging_ports,
       NA_real_
     ),
-    EV_per_1000 = 1000 * EV_Registrations / Population,
-    Ports_per_1000 = 1000 * Charging_Ports / Population
+    ev_per_1000 = 1000 * ev_registrations / population,
+    ports_per_1000 = 1000 * charging_ports / population
   )
 
 ### Checking integrity
@@ -787,25 +787,22 @@ colSums(is.na(dfw_ev_analysis))
 stopifnot(
   nrow(dfw_ev_analysis) == 80,
   ncol(dfw_ev_analysis) == 24,
-  all(dfw_ev_analysis$Population > 0),
-  !anyNA(dfw_ev_analysis$EV_per_1000),
+  all(dfw_ev_analysis$population > 0),
+  !anyNA(dfw_ev_analysis$ev_per_1000),
   anyDuplicated(
-    dfw_ev_analysis[c("County", "Year")]
+    dfw_ev_analysis[c("county", "year")]
   ) == 0
 )
 
-## Final analytical dataset validation
 stopifnot(
   nrow(dfw_ev_analysis) == 80,
   ncol(dfw_ev_analysis) == 24,
-  n_distinct(dfw_ev_analysis$County) == 16,
-  all(table(dfw_ev_analysis$Year) == 16),
+  n_distinct(dfw_ev_analysis$county) == 16,
+  all(table(dfw_ev_analysis$year) == 16),
   anyDuplicated(
-    dfw_ev_analysis[c("County", "Year")]
+    dfw_ev_analysis[c("county", "year")]
   ) == 0
 )
-
-### Checking missing observations
 colSums(is.na(dfw_ev_analysis))
 
 ## Exporting the final analytical dataset
