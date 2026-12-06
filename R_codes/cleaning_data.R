@@ -8,57 +8,98 @@ library(tidycensus)
 library(purrr)
 library(ggplot2)
 
-# ============================================================
-# COMPILED DATASETS
-# Study period: September 2021 - January 2026
-# Geographic coverage: 16 DFW counties
+# ==============================================================================
+# Brief Overview: 
+# - This R file is for compiling datasets and making sure the variables
+#   are lined up appropriately for the subsequent analysis and dashboard.
+# - The datasets here will include EV registrations and public charging
+#   infrastructure across all 16 counties in the DFW area.
+# - The unit of analysis is county-year, with 80 total observations
+#   (16 counties x 5 years).
 
-# All compiled datasets are saved in data/data_compiled/
+# Data Sources:
+# - DFW Clean Cities (DFWCC)
+#   - Has monthly EV registration data by county from Sep 2021 to Jan 2026
+#   - Monthly data are retained, but main analysis still focuses on annual
+#     observations (January snapshots) from 2022 to 2026
+# - Alternative Fuels Data Center (AFDC)
+#   - Has a lot of historical data that can give a snapshot on any given day
+#   - Only public EV charging stations with available status are included
+#   - Each station location are matched with the 16 DFW counties
+#   - Number of charging stations and ports are aggregated by county and month
+# - US Census Bureau - Population Estimates Program (PEP)
+#   - Gives annual county-level population estimates
+#   - Vintage 2025 dataset is used for consistency across populations from 
+#     2021 to 2025
+# - US Census Bureau - American Community Survey (ACS)
+#   - 2020-2024 data is used
+#   - Data for median household income, homeownership rate and multifamily
+#     housing share (these variables held constant across all five years)
+# - US Census Bureau - TIGER/Line Shapefiles
+#   - Used to assign each charging station to their respective counties
+#   - Also used to calculate land areas for each county to determine population
+#     density
 
-# dfw_ev_registrations.csv (848 x 4)
-#   Monthly EV registrations by county.
-#   Source: DFW Clean Cities.
+# CSV Files Overview:
+# Note all compiled datasets are saved in data/data_compiled/
+# - dfw_ev_registrations.csv (848 x 4)
+#   - Monthly EV registrations by county
+#   - Source is DFW Clean Cities
+# - dfw_ev_stations.csv (47,769 x 10)
+#   - Individual charging station locations and port counts by month. 
+#     Intended for station-level mapping
+#   - Source is AFDC
+# - dfw_ev_infrastructure.csv (848 x 7)
+#   - Monthly charging station and port counts by county
+#   - Aggregated from dfw_ev_stations
+# - dfw_ev_monthly.csv (848 x 9)
+#   - Combined EV registration and infrastructure data for all 53 monthly 
+#     snapshots
+# - dfw_ev_annual.csv (80 x 10)
+#   - Annual January snapshots from 2022 to 2026
+#   - Base dataset for historical EV and infrastructure analysis
+# - dfw_counties_income.csv (16 x 2)
+#   - Median household income by county
+#   - Source is 2020-2024 ACS 5-year estimates
+# - dfw_counties_population.csv (80 x 4)
+#   - Annual county population estimates matched to each January EV snapshot
+#   - Source is Vintage 2025
+# - dfw_counties_density.csv (80 x 6)
+#   - Annual population, county land area, and population density
+# - dfw_counties_housing.csv (16 x 7)
+#   - Housing counts, homeownership rates and multifamily housing shares by 
+#     county
+#   - Source is 2020-2024 ACS 5-year estimates
+# - dfw_ev_analysis.csv (80 x 24)
+#   - Final county-year analytical dataset, 2022-2026
+#   - Combines EV registrations, charging infrastructure, population, density, 
+#     income and housing characteristics
+#   - Also the primary dataset for analysis and final dashboard
 
-# dfw_ev_stations.csv (47,769 x 10)
-#   Individual charging station locations and port counts
-#   by month. Intended for station-level mapping.
-#   Source: AFDC.
+# Notes and Observations from Data Cleaning:
+# - January 2022 DFWCC data is dated Jan 11, while the corresponding AFDC data 
+#   is dated Jan 1.
+# - Total vehicle registrations are not consistently available across DFWCC 
+#   datasets, so EV registration counts are used instead of historical EV 
+#   adoption rates.
+# - June 2024 DFWCC registration totals were divided by two after confirming 
+#   double counting in the Grand Total column.
+# - Missing county-month charging infrastructure observations are retained as 
+#   NA rather than assumed to be zero.
+# - Missing individual port-type counts are treated as zero when aggregating 
+#   ports from recorded charging stations, even though their value is not 
+#   imputed as zero.
+# - Only 12 of the 16 counties have complete charging infrastructure data 
+#   across all five January snapshots; these include Erath (2022), Palo Pinto
+#   (2022-2023), Somervell (from 2022-2024) and Wise (2022).
+# - EV registrations per 1,000 residents is a population-adjusted measure, 
+#   not an EV adoption rate.
+# - EV registrations indicate potential demand for charging, but they don't show
+#   how often drivers use public charging stations.
+# - Charging ports indicate availability, but they don't show how easily drivers
+#   can access it.
 
-# dfw_ev_infrastructure.csv (848 x 7)
-#   Monthly charging station and port counts by county.
-#   Aggregated from dfw_ev_stations.
-
-# dfw_ev_monthly.csv (848 x 9)
-#   Combined EV registration and infrastructure data
-#   for all 53 monthly snapshots.
-
-# dfw_ev_annual.csv (80 x 10)
-#   Annual January snapshots from 2022 to 2026.
-#   Base dataset for historical EV and infrastructure analysis.
-
-# dfw_ev_analysis.csv (80 x 24)
-#   Final county-year analytical dataset, 2022-2026.
-#   Combines EV registrations, charging infrastructure,
-#   population, density, income, housing characteristics,
-#   and derived population-adjusted indicators.
-#   PRIMARY DATASET FOR ANALYSIS AND FINAL DASHBOARD.
-
-# Notes:
-# - Missing county-month infrastructure observations are
-#   retained as NA rather than replaced with zero.
-# - June 2024 EV registrations were corrected for verified
-#   double counting in the original DFWCC workbook.
-# - January 2022 EV registration report is dated Jan 11,
-#   while the corresponding AFDC snapshot is dated Jan 1.
-# - Population estimates are from July of the preceding year
-#   (2025 Census Population Estimates vintage).
-# - County land areas are based on 2025 TIGER boundaries.
-# - Income and housing characteristics are from the
-#   2020-2024 ACS 5-year estimates, held constant across years.
-# - EV registrations per 1,000 residents should not be
-#   interpreted as the EV adoption rate.
-
-# ============================================================
+# ==============================================================================
 # DFW Clean Cities Data
 
 ## Listing registration datasets
@@ -188,7 +229,7 @@ write_csv(
   "data/data_compiled/dfw_ev_registrations.csv"
 )
 
-# ============================================================
+# ==============================================================================
 # AFDC Data
 
 ## Listing AFDC datasets
@@ -288,7 +329,7 @@ anyDuplicated(
 )
 
 
-# ============================================================
+# ==============================================================================
 # Texas County Boundaries
 ## Retrieving TX county boundaries
 tx_counties_sf <- counties(
@@ -376,7 +417,7 @@ write_csv(
 )
 
 
-# ============================================================
+# ==============================================================================
 # Combining EV Registration and Charging Infrastructure Data
 
 dfw_ev_monthly <- dfw_ev_registrations %>%
@@ -421,7 +462,7 @@ write_csv(
   "data/data_compiled/dfw_ev_annual.csv"
 )
 
-# ============================================================
+# ==============================================================================
 # Census Socioeconomic Data
 
 ## Median household income (2020–2024 ACS)
@@ -676,7 +717,7 @@ write_csv(
 )
 
 
-# ============================================================
+# ==============================================================================
 # Final Analytical Dataset
 # January snapshots, 2022-2026
 # 16 DFW counties, 80 county-year observations
