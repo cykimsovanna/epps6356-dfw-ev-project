@@ -5,7 +5,7 @@ library(scales)
 
 source("R_codes/theme_settings.R")
 
-# ============================================================
+# ==============================================================================
 # Preparing Chart:
 
 ## Variables available for the scatterplot
@@ -76,7 +76,7 @@ scatter_axis <- function(reference_data, variable) {
   )
 }
 
-# ============================================================
+# ==============================================================================
 # Creating Chart:
 
 ## Interactive scatterplot and bubble chart
@@ -213,7 +213,7 @@ make_chart_scatter <- function(
   ## Chart title, statistical summary and layout
   statistics <- paste0(
     "January ", chart_year, " | n = ", observations,
-    " | Pearson's r = ", if (is.na(correlation)) "N/A" else sprintf("%.3f", correlation),
+    " | Correlation coefficient = ", if (is.na(correlation)) "N/A" else sprintf("%.3f", correlation),
     " | R-squared = ", if (is.na(correlation)) "N/A" else sprintf("%.3f", correlation^2)
   )
   
@@ -240,8 +240,14 @@ make_chart_scatter <- function(
   
   chart_scatter %>%
     plotly::layout(
-      title = list(text = paste0("County Relationship Explorer<br><sup>",
-                                 statistics, "</sup>"), x = 0.5),
+      title = list(
+        text = paste0(
+          scatter_label(y_variable), " vs. ",
+          scatter_label(x_variable),
+          "<br><sup>", statistics, "</sup>"
+        ),
+        x = 0.5
+      ),
       font = list(family = "Quattrocento", size = 13),
       xaxis = scatter_axis(reference_data, x_variable),
       yaxis = scatter_axis(reference_data, y_variable),

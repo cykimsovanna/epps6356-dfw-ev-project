@@ -116,6 +116,37 @@ dfw_county_growth <- dfw_ev_analysis %>%
 View(dfw_county_growth)
 dim(dfw_county_growth)
 
+## Year-over-year growth by county
+dfw_county_annual_growth <- dfw_ev_analysis %>%
+  group_by(county) %>%
+  arrange(year, .by_group = TRUE) %>%
+  mutate(
+    ev_growth = ev_registrations - dplyr::lag(ev_registrations),
+    ports_growth = charging_ports - dplyr::lag(charging_ports),
+    ev_growth_pct = if_else(
+      dplyr::lag(ev_registrations) > 0,
+      100 * ev_growth / dplyr::lag(ev_registrations),
+      NA_real_
+    ),
+    ports_growth_pct = if_else(
+      dplyr::lag(charging_ports) > 0,
+      100 * ports_growth / dplyr::lag(charging_ports),
+      NA_real_
+    )
+  ) %>%
+  ungroup() %>%
+  filter(year > 2022) %>%
+  select(
+    county, year,
+    ev_registrations, charging_ports,
+    ev_growth, ports_growth,
+    ev_growth_pct, ports_growth_pct
+  )
+
+View(dfw_county_annual_growth)
+summary(dfw_county_annual_growth$ev_growth_pct)
+summary(dfw_county_annual_growth$ports_growth_pct)
+
 ## Population-adjusted EV demand and charging supply
 dfw_ev_2026 <- dfw_ev_analysis %>%
   filter(year == 2026)
