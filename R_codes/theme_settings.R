@@ -58,3 +58,11 @@ ev_theme <- function(){
       legend.position = "bottom"
     )
 }
+
+ev_colors_plotly <- vapply(
+  ev_colors,
+  function(color) {
+    rgb(t(col2rgb(color)), maxColorValue = 255)
+  },
+  character(1)
+)
