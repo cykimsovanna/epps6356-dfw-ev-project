@@ -13,7 +13,8 @@ make_chart_bubble <- function(
     start_year = 2022,
     view_mode = "focused",
     end_year = 2026,
-    show_labels = FALSE) {
+    show_labels = FALSE,
+    show_line = TRUE) {
   
   ## Preparing the data for the selected years
   start_year <- end_year - 1
@@ -100,15 +101,19 @@ make_chart_bubble <- function(
     )
   
   ## Creating the interactive bubble chart
-  chart_bubble <- plotly::plot_ly() %>%
-    plotly::add_lines(
-      x = line_limits,
-      y = line_limits,
-      line = list(color = ev_colors_plotly[["muted"]], dash = "dash", width = 1),
-      name = "Equal growth",
-      hoverinfo = "skip",
-      inherit = FALSE
-    )
+  chart_bubble <- plotly::plot_ly()
+  
+  if (show_line) {
+    chart_bubble <- chart_bubble %>%
+      plotly::add_lines(
+        x = line_limits,
+        y = line_limits,
+        line = list(color = ev_colors_plotly[["muted"]], dash = "dash", width = 1),
+        name = "Equal growth",
+        hoverinfo = "skip",
+        inherit = FALSE
+      )
+  }
   
   if (nrow(chart_data) > 0) {
     chart_bubble <- chart_bubble %>%
@@ -139,12 +144,12 @@ make_chart_bubble <- function(
   
   ## Chart title and notes
   chart_notes <- paste0(
-    "Bubble size: EV registrations in ", end_year, ".",
-    "<br>Above the line: ports grew faster. Below the line: EVs grew faster.",
+    "Bubble size represents EV registrations in ", end_year, ".",
+    if (show_line) "<br>Above the diagonal, charging ports grew faster than EV registrations." else "",
     if (excluded > 0) paste0("<br>", excluded,
-                             " counties excluded (missing data or zero starting value).") else "",
+                             " counties excluded due to missing data or zero initial values.") else "",
     if (outside_view > 0) paste0("<br>", outside_view,
-                                 " counties outside the initial viewing range. Select full view to see them.") else "",
+                                 " counties outside the current viewing range.") else "",
     "<br>Sources: DFW Clean Cities and AFDC."
   )
   
@@ -166,8 +171,8 @@ make_chart_bubble <- function(
     plotly::layout(
       title = list(text = paste0(
         "Annual Growth in EV Registrations and Public Charging Ports",
-        "<br><sup>January ", start_year, " to January ", end_year,
-        " | ", nrow(chart_data), " comparable counties</sup>"
+        "<br><sup>Jan. ", start_year, " to Jan. ", end_year,
+        ", ", nrow(chart_data), " comparable counties</sup>"
       ), x = 0.5),
       font = list(family = "Quattrocento", size = 13,
                   color = ev_colors_plotly[["text"]]),
@@ -189,7 +194,7 @@ make_chart_bubble <- function(
       ),
       plot_bgcolor = "white", paper_bgcolor = "white",
       hovermode = "closest", showlegend = FALSE,
-      margin = list(l = 90, r = 35, t = 85, b = 165),
+      margin = list(l = 90, r = 35, t = 85, b = 145),
       annotations = chart_annotations
     ) %>%
     plotly::config(displaylogo = FALSE, responsive = TRUE)

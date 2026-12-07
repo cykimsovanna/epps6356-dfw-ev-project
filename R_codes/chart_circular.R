@@ -4,7 +4,7 @@ library(tidyr)
 
 source("R_codes/theme_settings.R")
 
-# ============================================================
+# ==============================================================================
 # Circular Area Chart:
 make_chart_circular <- function(
     data, reference_data,
@@ -32,7 +32,7 @@ make_chart_circular <- function(
   
   colors <- c(
     ev_colors_plotly[["primary"]],
-    ev_colors_plotly[["secondary"]]
+    ev_colors_plotly[["accent2"]]
   )
   
   ## Selecting counties
@@ -189,7 +189,6 @@ make_chart_circular <- function(
         align = "left",
         text = paste0(
           "Each metric is scaled to its maximum across all county-years.",
-          "<br>Hover over each point to view actual values.",
           "<br>Sources: DFW Clean Cities, AFDC and U.S. Census Bureau."
         ),
         showarrow = FALSE,

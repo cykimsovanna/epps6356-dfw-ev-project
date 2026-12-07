@@ -10,6 +10,7 @@ ev_colors <- c(
   primary = "purple4",
   secondary = "darkorchid3",
   accent = "violet",
+  accent2 = "orchid3",
   text = "grey15",
   muted = "grey35",
   grid = "grey90"

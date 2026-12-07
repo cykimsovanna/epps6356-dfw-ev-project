@@ -1,4 +1,3 @@
-# ============================================================
 # AFDC EV Charging Infrastructure Data (Sep 2021 - Jan 2026)
 output_dir <- "data/data_afdc"
 
@@ -63,7 +62,7 @@ for (i in seq_along(snapshot_dates)) {
   download_afdc(snapshot_dates[i])
 }
 
-# ============================================================
+# ==============================================================================
 # DFW Clean Cities Data
 
 ## Renaming all files

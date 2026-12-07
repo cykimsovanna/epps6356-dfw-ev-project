@@ -212,15 +212,14 @@ make_chart_scatter <- function(
   
   ## Chart title, statistical summary and layout
   statistics <- paste0(
-    "January ", chart_year, " | n = ", observations,
-    " | Correlation coefficient = ", if (is.na(correlation)) "N/A" else sprintf("%.3f", correlation),
-    " | R-squared = ", if (is.na(correlation)) "N/A" else sprintf("%.3f", correlation^2)
+    "Jan. ", chart_year, ", ", observations, " counties observed",
+    ", r = ", if (is.na(correlation)) "N/A" else sprintf("%.3f", correlation),
+    ", R² = ", if (is.na(correlation)) "N/A" else sprintf("%.3f", correlation^2)
   )
   
   chart_notes <- paste0(
-    "Point size: ", if (size_variable == "none") "Uniform" else scatter_label(size_variable),
-    if (excluded > 0) paste0(" | ", excluded, " counties excluded (missing selected data)") else "",
-    "<br>Income and housing: fixed 2020–2024 ACS estimates.",
+    if (excluded > 0) paste0(excluded, " counties excluded due to missing data.<br>") else "",
+    "Income and housing estimates from the 2020–2024 ACS.",
     "<br>Sources: DFW Clean Cities, AFDC and U.S. Census Bureau."
   )
   
