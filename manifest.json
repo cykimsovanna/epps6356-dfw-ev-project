@@ -2017,13 +2017,13 @@
         "Maintainer": "Achim Zeileis <Achim.Zeileis@R-project.org>",
         "Repository": "CRAN",
         "Date/Publication": "2022-03-21 23:00:02 UTC",
-        "Built": "R 4.5.1; x86_64-w64-mingw32; 2025-09-29 01:31:01 UTC; windows",
+        "Built": "R 4.5.3; x86_64-w64-mingw32; 2026-11-24 20:09:10 UTC; windows",
         "Archs": "x64",
         "RemoteType": "standard",
         "RemotePkgRef": "lmtest",
         "RemoteRef": "lmtest",
         "RemoteRepos": "https://cran.rstudio.com",
-        "RemoteSha": "0.9-40"
+        "RemoteSha.Version": "0.9-40"
       }
     },
     "magrittr": {
@@ -2929,8 +2929,8 @@
       "Repository": "https://cran.rstudio.com",
       "description": {
         "Package": "sandwich",
-        "Version": "3.1-1",
-        "Date": "2024-09-16",
+        "Version": "3.1-3",
+        "Date": "2026-08-02",
         "Title": "Robust Covariance Matrix Estimators",
         "Authors@R": "c(person(given = \"Achim\", family = \"Zeileis\", role = c(\"aut\", \"cre\"), email = \"Achim.Zeileis@R-project.org\", comment = c(ORCID = \"0000-0003-0918-3766\")),\n             person(given = \"Thomas\", family = \"Lumley\", role = \"aut\", email = \"t.lumley@auckland.ac.nz\", comment = c(ORCID = \"0000-0003-4255-5437\")),\n\t     person(given = \"Nathaniel\", family = \"Graham\", role = \"ctb\", email = \"npgraham1@gmail.com\", comment = c(ORCID = \"0009-0002-1215-5256\")),\n\t     person(given = \"Susanne\", family = \"Koell\", role = \"ctb\"))",
         "Description": "Object-oriented software for model-robust covariance matrix estimators. Starting out from the basic \n             robust Eicker-Huber-White sandwich covariance methods include: heteroscedasticity-consistent (HC)\n\t     covariances for cross-section data; heteroscedasticity- and autocorrelation-consistent (HAC)\n\t     covariances for time series data (such as Andrews' kernel HAC, Newey-West, and WEAVE estimators);\n\t     clustered covariances (one-way and multi-way); panel and panel-corrected covariances;\n\t     outer-product-of-gradients covariances; and (clustered) bootstrap covariances. All methods are\n\t     applicable to (generalized) linear model objects fitted by lm() and glm() but can also be adapted\n\t     to other classes through S3 methods. Details can be found in Zeileis et al. (2020) <doi:10.18637/jss.v095.i01>,\n\t     Zeileis (2004) <doi:10.18637/jss.v011.i10> and Zeileis (2006) <doi:10.18637/jss.v016.i09>.",
@@ -2938,20 +2938,20 @@
         "Imports": "stats, utils, zoo",
         "Suggests": "AER, car, geepack, lattice, lme4, lmtest, MASS, multiwayvcov,\nparallel, pcse, plm, pscl, scatterplot3d, stats4, strucchange,\nsurvival",
         "License": "GPL-2 | GPL-3",
-        "URL": "https://sandwich.R-Forge.R-project.org/",
-        "BugReports": "https://sandwich.R-Forge.R-project.org/contact.html",
+        "URL": "https://zeileis.codeberg.page/sandwich/",
+        "BugReports": "https://codeberg.org/zeileis/sandwich/issues",
         "NeedsCompilation": "no",
-        "Packaged": "2024-09-15 20:36:02 UTC; zeileis",
-        "Author": "Achim Zeileis [aut, cre] (<https://orcid.org/0000-0003-0918-3766>),\n  Thomas Lumley [aut] (<https://orcid.org/0000-0003-4255-5437>),\n  Nathaniel Graham [ctb] (<https://orcid.org/0009-0002-1215-5256>),\n  Susanne Koell [ctb]",
+        "Packaged": "2026-08-02 20:03:19 UTC; zeileis",
+        "Author": "Achim Zeileis [aut, cre] (ORCID:\n    <https://orcid.org/0000-0003-0918-3766>),\n  Thomas Lumley [aut] (ORCID: <https://orcid.org/0000-0003-4255-5437>),\n  Nathaniel Graham [ctb] (ORCID: <https://orcid.org/0009-0002-1215-5256>),\n  Susanne Koell [ctb]",
         "Maintainer": "Achim Zeileis <Achim.Zeileis@R-project.org>",
         "Repository": "CRAN",
-        "Date/Publication": "2024-09-15 21:50:01 UTC",
-        "Built": "R 4.5.2; ; 2025-11-15 14:31:56 UTC; windows",
+        "Date/Publication": "2026-08-03 10:40:02 UTC",
+        "Built": "R 4.5.3; ; 2026-11-24 20:09:11 UTC; windows",
         "RemoteType": "standard",
         "RemotePkgRef": "sandwich",
         "RemoteRef": "sandwich",
         "RemoteRepos": "https://cran.rstudio.com",
-        "RemoteSha": "3.1-1"
+        "RemoteSha.Version": "3.1-3"
       }
     },
     "sass": {
@@ -4120,7 +4120,7 @@
       "checksum": "05bdb783ee6514c8c072e47680af8ff7"
     },
     "app.R": {
-      "checksum": "7945c2967d98475c6954af2646f3cf07"
+      "checksum": "25181ea8caa08b56223125c046708017"
     },
     "data/data_afdc/afdc_20210901.csv": {
       "checksum": "9244f4ba16016007aece77130210af85"
@@ -4473,26 +4473,35 @@
     "data/data_dfwcc/dfwcc_20260101.xlsx": {
       "checksum": "600548de4c5aa0aebc813156dda61056"
     },
-    "R_codes/analyzing_data.R": {
-      "checksum": "1c14fa5e5ef0d72cd93673f407e26c7e"
+    "R_codes/analysis_exploratory.R": {
+      "checksum": "0f4bb21538e654572b7bcdfa899a678b"
+    },
+    "R_codes/analysis_regression.R": {
+      "checksum": "c9c15abe3011f64d4db0df6c3d064482"
     },
     "R_codes/chart_bubble.R": {
-      "checksum": "9a3419857a5eb7b19b63182b720fd577"
+      "checksum": "0f2cfcc472dbfa938cfa782c4d019d19"
     },
     "R_codes/chart_circular.R": {
-      "checksum": "84e7e9e1e51dfbb3ba53987c53948fb7"
+      "checksum": "cec55e8fb433dd9d0c6f2182ad659d58"
+    },
+    "R_codes/chart_correlation.R": {
+      "checksum": "11a3a245b1e6609959e6d49099f2de2a"
+    },
+    "R_codes/chart_regression.R": {
+      "checksum": "154a6ff7fbe9d1b6de46fd03cdc42511"
     },
     "R_codes/chart_scatter.R": {
-      "checksum": "df79b5330081c634127ced94d6238c5a"
+      "checksum": "eb7faf11530c87a826c3a87182e0109a"
     },
     "R_codes/cleaning_data.R": {
       "checksum": "5edc0801c9875ec62dc57dd1f80db228"
     },
     "R_codes/retrieving_data.R": {
-      "checksum": "3242bf4a4e79b14a39329fe33bc8168e"
+      "checksum": "77c4c5dcb8c6e00dce094793583dcd7f"
     },
     "R_codes/theme_settings.R": {
-      "checksum": "6556121e8daf633003874e0998fd3c3b"
+      "checksum": "f79c9be98138cd78b994ff721a61111f"
     },
     "README.md": {
       "checksum": "86f7db1ef3ec00a0e20cb0577ae6ff7a"

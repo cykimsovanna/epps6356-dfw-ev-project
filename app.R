@@ -16,6 +16,7 @@ source("R_codes/chart_scatter.R")
 source("R_codes/chart_bubble.R")
 source("R_codes/chart_circular.R")
 source("R_codes/chart_correlation.R")
+source("R_codes/chart_regression.R")
 
 # ==============================================================================
 # Setting Up Data:
@@ -431,9 +432,7 @@ ui <- page_navbar(
       ),
       
       ## Regression analysis
-      nav_panel(
-        title = "Regression Analysis"
-      )
+      regression_panel()
     )
   ),
   
@@ -459,7 +458,6 @@ ui <- page_navbar(
 
 # ==============================================================================
 # Server:
-
 server <- function(input, output, session) {
   ## County and year filters
   observeEvent(input$reset_counties, {
@@ -490,6 +488,10 @@ server <- function(input, output, session) {
     dfw_map_leaflet %>%
       inner_join(filtered_data(), by = "county")
   })
+  setup_regression(
+    input, output, session,
+    filtered_data, filtered_history
+  )
   
   ## Overview totals
   output$vb_total_evs <- renderText({
