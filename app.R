@@ -106,8 +106,7 @@ ev_bs_theme <- bs_theme(
 )
 
 # ==============================================================================
-# User Interface:
-
+# UI
 navigation_color <- rgb(
   t(col2rgb("purple4")) * 0.65, maxColorValue = 255
 )
@@ -227,7 +226,7 @@ ui <- page_navbar(
   
   ## Overview and charts
   nav_panel(
-    title = "Overview & Charts",
+    title = "Overview",
     layout_columns(
       fill = FALSE, col_widths = c(4, 4, 4),
       value_box(
@@ -254,54 +253,10 @@ ui <- page_navbar(
       full_screen = TRUE,
       
       ## Interactive scatterplot
-      nav_panel(
-        title = "Bivariate Charts",
-        layout_columns(
-          fill = FALSE, col_widths = c(4, 4),
-          selectInput(
-            "scatter_x", "X-axis:",
-            choices = scatter_variables,
-            selected = "ev_per_1000"
-          ),
-          selectInput(
-            "scatter_y", "Y-axis:",
-            choices = scatter_variables,
-            selected = "ports_per_1000"
-          ),
-        ),
-        layout_columns(
-          fill = FALSE, col_widths = c(3, 3, 3, 3),
-          checkboxInput("scatter_fit", "Fitted regression line", TRUE),
-          checkboxInput("scatter_ci", "95% confidence interval", FALSE),
-          checkboxInput("scatter_labels", "Show county labels", FALSE),
-        ),
-        plotlyOutput("chart_scatter_output", height = "600px")
-      ),
+      panel_scatter(),
       
       ## Annual growth bubble chart
-      nav_panel(
-        title = "Growth of EVs",
-        layout_columns(
-          fill = FALSE, col_widths = c(6, 3, 3),
-          selectInput(
-            "bubble_view", "Viewing range:",
-            choices = c(
-              "Focused view" = "focused",
-              "Full view" = "full"
-            ),
-            selected = "focused"
-          ),
-          div(
-            style = "padding-top: 2rem;",
-            checkboxInput("bubble_line", "Show reference line", TRUE)
-          ),
-          div(
-            style = "padding-top: 2rem;",
-            checkboxInput("bubble_labels", "Show county labels", TRUE)
-          )
-        ),
-        plotlyOutput("chart_bubble_output", height = "600px")
-      ),
+      panel_bubble(),
       
       ## County profiles
       nav_panel(
@@ -419,9 +374,9 @@ ui <- page_navbar(
     navset_card_tab(
       full_screen = TRUE,
       
-      ## Correlation analysis
+      ## Correlation
       nav_panel(
-        title = "Correlation Analysis",
+        title = "Correlation Matrix",
         plotlyOutput("chart_correlation_output", height = "700px"),
         p(
           "Pearson correlation coefficients using pairwise complete observations.",
@@ -431,7 +386,7 @@ ui <- page_navbar(
         )
       ),
       
-      ## Regression analysis
+      ## Regression
       regression_panel()
     )
   ),
@@ -457,7 +412,7 @@ ui <- page_navbar(
 )
 
 # ==============================================================================
-# Server:
+# Server
 server <- function(input, output, session) {
   ## County and year filters
   observeEvent(input$reset_counties, {
@@ -598,38 +553,12 @@ server <- function(input, output, session) {
   })
   
   ## Interactive scatterplot
-  output$chart_scatter_output <- renderPlotly({
-    req(input$scatter_x, input$scatter_y)
-    
-    make_chart_scatter(
-      data = filtered_data(),
-      reference_data = dashboard_data,
-      x_variable = input$scatter_x,
-      y_variable = input$scatter_y,
-      size_variable = "none",
-      show_fit = input$scatter_fit,
-      show_ci = input$scatter_ci,
-      show_labels = input$scatter_labels,
-      highlight_county = "none"
-    )
-  })
+  setup_scatter(input, output, filtered_data, dashboard_data)
   
   ## Annual growth bubble chart
-  output$chart_bubble_output <- renderPlotly({
-    req(input$year_filter, input$bubble_view)
-    validate(need(input$year_filter > 2022, "Select a year from 2023 onward to view annual growth."))
-    make_chart_bubble(
-      data = filtered_history(),
-      reference_data = dashboard_data,
-      end_year = input$year_filter,
-      view_mode = input$bubble_view,
-      show_labels = input$bubble_labels,
-      show_line = input$bubble_line
-    )
-  })
+  setup_bubble(input, output, filtered_history, dashboard_data)
   
   ## County profiles
-  
   ### Preparing data for the selected counties
   circular_selected_data <- reactive({
     req(input$circular_county, input$circular_comparison)

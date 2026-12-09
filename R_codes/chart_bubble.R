@@ -199,3 +199,48 @@ make_chart_bubble <- function(
     ) %>%
     plotly::config(displaylogo = FALSE, responsive = TRUE)
 }
+
+# ==============================================================================
+# UI
+panel_bubble <- function() {
+  nav_panel(
+    title = "Growth of EVs",
+    layout_columns(
+      fill = FALSE, col_widths = c(6, 3, 3),
+      selectInput(
+        "bubble_view", "Viewing range:",
+        choices = c(
+          "Focused view" = "focused",
+          "Full view" = "full"
+        ),
+        selected = "focused"
+      ),
+      div(
+        style = "padding-top: 2rem;",
+        checkboxInput("bubble_line", "Show reference line", TRUE)
+      ),
+      div(
+        style = "padding-top: 2rem;",
+        checkboxInput("bubble_labels", "Show county labels", TRUE)
+      )
+    ),
+    plotlyOutput("chart_bubble_output", height = "600px")
+  )
+}
+
+# ==============================================================================
+# Server
+setup_bubble <- function(input, output, filtered_history, dashboard_data) {
+  output$chart_bubble_output <- renderPlotly({
+    req(input$year_filter, input$bubble_view)
+    validate(need(input$year_filter > 2022, "Select a year from 2023 onward to view annual growth."))
+    make_chart_bubble(
+      data = filtered_history(),
+      reference_data = dashboard_data,
+      end_year = input$year_filter,
+      view_mode = input$bubble_view,
+      show_labels = input$bubble_labels,
+      show_line = input$bubble_line
+    )
+  })
+}

@@ -44,7 +44,15 @@ fit_regression <- function(data, dependent, predictors, specification,
   n_counties <- length(unique(model_data$county))
   years <- sort(unique(model_data$year))
   panel <- specification != "cross"
-  if (nrow(model_data) <= length(predictors) + 1L) stop("Insufficient complete observations.")
+  if (!panel && nrow(model_data) <= length(predictors) + 1L) {
+    stop(paste0(
+      "Given your selection, there are only ", nrow(model_data),
+      " observations, while there are ", length(predictors), " explanatory variables. ",
+      "You cannot estimate the model when the degrees of freedom are ",
+      nrow(model_data) - length(predictors) - 1L, ". ",
+      "Try selecting more counties or fewer independent variables."
+    ))
+  }
   if (panel && (length(years) < 2 || n_counties < 2)) stop("Panel models require multiple years and counties.")
   if (panel && robust && n_counties < 3) stop("County-clustered errors require at least three counties.")
   if (length(unique(model_data[[dependent]])) < 2) stop("The dependent variable has no variation.")
@@ -60,8 +68,18 @@ fit_regression <- function(data, dependent, predictors, specification,
              model = method, effect = "individual", random.method = "walhus")
   }
   model <- if (panel) fit_panel(specification) else lm(formula, data = model_data)
-  if (df.residual(model) <= 0 || any(!is.finite(coef(model)))) {
-    stop("Model has insufficient residual degrees of freedom or collinear predictors.")
+  if (df.residual(model) <= 0) {
+    stop(paste0(
+      "Given your selection, there are only ", nrow(model_data),
+      " observations, while there are ", length(predictors), " explanatory variables. ",
+      "You cannot estimate the model when the degrees of freedom are ",
+      df.residual(model), ". ",
+      "Try selecting more counties or fewer independent variables."
+    ))
+  }
+  
+  if (any(!is.finite(coef(model)))) {
+    stop("Some coefficients could not be estimated.")
   }
   
   ## Standard errors and confidence intervals
@@ -76,8 +94,12 @@ fit_regression <- function(data, dependent, predictors, specification,
   estimates <- lmtest::coeftest(model, vcov. = covariance, df = test_df)
   critical <- qt(0.975, df = test_df)
   coefficients <- data.frame(
-    Term = rownames(estimates), Estimate = estimates[, 1], SE = estimates[, 2],
-    p_value = estimates[, 4], row.names = NULL
+    Term = rownames(estimates),
+    Estimate = estimates[, 1],
+    SE = estimates[, 2],
+    Statistic = estimates[, 3],
+    p_value = estimates[, 4],
+    row.names = NULL
   )
   if (any(!is.finite(coefficients$SE))) stop("Standard errors could not be estimated for this model.")
   coefficients$Lower <- coefficients$Estimate - critical * coefficients$SE
@@ -95,7 +117,7 @@ fit_regression <- function(data, dependent, predictors, specification,
       )
       data.frame(Test = unname(test_labels[test]),
                  Statistic = signif(unname(result$statistic)[1], 4),
-                 `p-value` = signif(result$p.value, 4),
+                 `p-value` = result$p.value,
                  Status = if (is.finite(result$p.value)) "" else "Unavailable",
                  check.names = FALSE)
     }, error = function(e) {
@@ -128,15 +150,19 @@ make_chart_regression <- function(result) {
   chart_data <- chart_data[chart_data$Term %in% result$predictors, , drop = FALSE]
   shiny::validate(shiny::need(nrow(chart_data) > 0, "No estimable explanatory coefficients."))
   
-  ## Effects per one sample standard deviation of each predictor
-  scale <- vapply(chart_data$Term, function(x) sd(result$model_data[[x]]), numeric(1))
-  chart_data$effect <- chart_data$Estimate * scale
-  chart_data$lower <- chart_data$Lower * scale
-  chart_data$upper <- chart_data$Upper * scale
+  ## Coefficient estimates and confidence intervals
+  chart_data$effect <- chart_data$Estimate
+  chart_data$lower <- chart_data$Lower
+  chart_data$upper <- chart_data$Upper
   chart_data$label <- regression_label(chart_data$Term)
-  hover <- paste0(chart_data$label, "<br>Effect per 1 SD: ", signif(chart_data$effect, 4),
-                  "<br>95% CI: [", signif(chart_data$lower, 4), ", ",
-                  signif(chart_data$upper, 4), "]<br>p-value: ", signif(chart_data$p_value, 4))
+  
+  hover <- paste0(
+    chart_data$label,
+    "<br>Coefficient: ", signif(chart_data$effect, 4),
+    "<br>95% CI: [", signif(chart_data$lower, 4), ", ",
+    signif(chart_data$upper, 4), "]",
+    "<br>p-value: ", signif(chart_data$p_value, 4)
+  )
   
   plotly::plot_ly(
     x = chart_data$effect, y = chart_data$label, type = "scatter", mode = "markers",
@@ -149,8 +175,12 @@ make_chart_regression <- function(result) {
     plotly::layout(
       title = list(text = "Regression Coefficients", x = 0.5),
       font = list(family = "Quattrocento", size = 13),
-      xaxis = list(title = paste("Change in", regression_label(result$dependent), "per 1 SD of predictor"),
-                   zeroline = TRUE, zerolinecolor = ev_colors_plotly[["muted"]]),
+      xaxis = list(
+        title = "Estimated Coefficient",
+        rangemode = "tozero",
+        zeroline = TRUE,
+        zerolinecolor = ev_colors_plotly[["muted"]]
+      ),
       yaxis = list(title = "", automargin = TRUE, autorange = "reversed"),
       margin = list(l = 190, r = 35, t = 65, b = 80),
       showlegend = FALSE
@@ -160,53 +190,171 @@ make_chart_regression <- function(result) {
 
 # ==============================================================================
 # UI
-
 regression_panel <- function() {
+  ## Labels with information tooltips
+  info_label <- function(label, description) {
+    shiny::span(
+      label, " ",
+      bslib::tooltip(
+        bsicons::bs_icon("info-circle", title = paste("About", label)),
+        description
+      )
+    )
+  }
+  
   bslib::nav_panel(
-    title = "Regression Analysis",
-    p("Cross-sectional models use the selected year; panel models use all five available years for the selected counties.",
-      class = "chart-caption"),
+    title = "Regressions",
     bslib::layout_columns(
-      fill = FALSE, col_widths = c(6, 6),
-      shiny::selectInput("reg_y", "Dependent variable:", regression_variables, selected = "ports_per_1000"),
-      shiny::selectInput("reg_model", "Model specification:", regression_models, selected = "random")
-    ),
-    shiny::selectizeInput(
-      "reg_x", "Explanatory variables:", regression_variables[regression_variables != "ports_per_1000"],
-      selected = c("ev_per_1000", "median_household_income", "population_density",
-                   "homeownership_rate", "multifamily_share"),
-      multiple = TRUE, options = list(plugins = list("remove_button")), width = "100%"
-    ),
-    bslib::layout_columns(
-      fill = FALSE, col_widths = c(4, 4, 4),
-      shiny::conditionalPanel("input.reg_model != 'cross'", shiny::checkboxInput("reg_year", "Year effects", TRUE)),
-      shiny::checkboxInput("reg_robust", "Robust standard errors", TRUE),
-      shiny::actionButton("reg_run", "Run Regression", class = "btn-primary")
-    ),
-    shiny::conditionalPanel(
-      "input.reg_model == 'cross'",
-      shiny::checkboxGroupInput("reg_cross_tests", "Specification tests:",
-                                choices = c("Breusch-Pagan heteroskedasticity" = "bp"), inline = TRUE)
-    ),
-    shiny::conditionalPanel(
-      "input.reg_model != 'cross'",
-      shiny::checkboxGroupInput("reg_panel_tests", "Specification tests:",
-                                choices = c("F-test" = "f", "Breusch-Pagan LM" = "lm", "Hausman" = "hausman"),
-                                inline = TRUE)
-    ),
-    shiny::hr(),
-    shiny::textOutput("reg_summary"),
-    shiny::textOutput("reg_formula"),
-    plotly::plotlyOutput("reg_plot", height = "440px"),
-    p("Effects and 95% confidence intervals are scaled to one sample standard deviation of each predictor. The table reports coefficients in original units.",
-      class = "chart-caption"),
-    shiny::tableOutput("reg_table"),
-    shiny::textOutput("reg_omitted"),
-    shiny::uiOutput("reg_diagnostics_heading"),
-    shiny::tableOutput("reg_diagnostics"),
-    p("Exploratory associations, not causal estimates. Inference is limited by the small county sample; specification tests use conventional assumptions.",
-      class = "chart-caption"),
-    p("Sources: DFW Clean Cities, AFDC and U.S. Census Bureau.", class = "chart-caption")
+      fill = FALSE, col_widths = c(8, 4),
+      
+      ## Left column: regression results
+      shiny::div(
+        class = "d-flex flex-column gap-3",
+        
+        bslib::card(
+          fill = FALSE,
+          bslib::card_header("Model Results"),
+          shiny::uiOutput("reg_error"),
+          shiny::uiOutput("reg_formula"),
+          bslib::layout_columns(
+            fill = FALSE, col_widths = c(8, 4),
+            shiny::div(
+              style = "overflow-x: auto;",
+              shiny::tableOutput("reg_table")
+            ),
+            shiny::uiOutput("reg_summary")
+          ),
+          p(
+            "Significance levels: *** 0.001, ** 0.01, * 0.05",
+            class = "chart-caption"
+          ),
+          shiny::textOutput("reg_omitted")
+        ),
+        
+        bslib::card(
+          fill = FALSE,
+          bslib::card_header(shiny::textOutput("reg_diagnostics_heading")),
+          shiny::uiOutput("reg_test_error"),
+          shiny::tableOutput("reg_diagnostics"),
+          shiny::uiOutput("reg_selection_guidance")
+        )
+      ),
+      
+      ## Right column: model controls
+      shiny::div(
+        class = "d-flex flex-column gap-3",
+        
+        ### Model formulation
+        bslib::card(
+          fill = FALSE,
+          bslib::card_header("Model Formulation"),
+          
+          shiny::radioButtons(
+            "reg_structure",
+            info_label("Data structure", "Cross-sectional data use the selected year, while panel data use all available years."),
+            choices = c(
+              "Cross-sectional" = "cross",
+              "Panel" = "panel"
+            ),
+            selected = "panel"
+          ),
+          
+          shiny::selectInput(
+            "reg_y",
+            "Dependent variable",
+            choices = regression_variables,
+            selected = "ports_per_1000",
+            width = "100%"
+          ),
+          
+          shiny::selectizeInput(
+            "reg_x",
+            "Explanatory variables",
+            choices = regression_variables[regression_variables != "ports_per_1000"],
+            selected = c(
+              "ev_per_1000", "median_household_income", "population_density",
+              "homeownership_rate", "multifamily_share"
+            ),
+            multiple = TRUE,
+            options = list(plugins = list("remove_button")),
+            width = "100%"
+          ),
+          
+          shiny::actionLink("reg_clear_x", "Clear All"),
+          
+          shiny::conditionalPanel(
+            "input.reg_structure == 'panel'",
+            shiny::checkboxInput(
+              "reg_year",
+              info_label("Year effects", "Year effects account for unobserved variables that may affect all counties in a given year, which may include any change to government EV policies, gas/electric and vehicle prices, or economic conditions."),
+              TRUE
+            )
+          )
+        ),
+        
+          ### Model selection
+          shiny::conditionalPanel(
+            "input.reg_structure == 'panel'",
+            bslib::card(
+              fill = FALSE,
+              bslib::card_header("Model Selection"),
+            shiny::checkboxGroupInput(
+              "reg_panel_tests", label = NULL,
+              choiceNames = list(
+                info_label("F-test", "The F-test determines whether county fixed effects are necessary compared to pooled OLS. Fixed effects account for unobserved, time-invariant differences among counties by allowing each county to have its own intercept."),
+                info_label("Breusch-Pagan LM", "The Breusch-Pagan LM test determines whether county random effects are necessary compared to pooled OLS. Random effects account for unobserved differences among counties by treating them as random components that are assumed to be uncorrelated with the explanatory variables."),
+                info_label("Hausman", "The Hausman test helps determine which effect is more appropriate. If result is statistically significant, fixed effects would be the preferred option.")
+              ),
+              choiceValues = c("f", "lm", "hausman"),
+              selected = c("f", "lm", "hausman")
+            ),
+            shiny::actionButton(
+              "reg_test_run", "Run Specification Tests",
+              class = "btn-primary", width = "100%"
+            )
+            )
+          ),
+          
+          ### Model estimation
+          bslib::card(
+            fill = FALSE,
+            bslib::card_header("Model Estimation"),
+            
+            shiny::conditionalPanel(
+              "input.reg_structure == 'panel'",
+              shiny::selectInput(
+                "reg_model",
+                "Estimator",
+                choices = regression_models[regression_models != "cross"],
+                selected = "pooling",
+                width = "100%"
+              )
+            ),
+            
+            shiny::checkboxInput(
+              "reg_robust",
+              info_label("Robust standard errors", "These account for potential issues with heteroskedasticity. For panel data, standard errors are also clustered by county in case of possible correlations between errors within the same county over time."),
+              TRUE
+            ),
+            
+            shiny::conditionalPanel(
+              "input.reg_structure == 'cross'",
+              shiny::checkboxGroupInput(
+                "reg_cross_tests", label = NULL,
+                choiceNames = list(
+                  info_label("Breusch-Pagan", "This test checks for heteroskedasticity, which happens when the error variance is not constant across all observations. If the result is statistically significant, normal standard errors may be unreliable, so consider using robust standard errors.")
+                ),
+                choiceValues = c("bp")
+              )
+            ),
+            
+            shiny::actionButton(
+              "reg_run", "Run Regression",
+              class = "btn-primary", width = "100%"
+            )
+          )
+      )
+    )
   )
 }
 
@@ -220,42 +368,304 @@ setup_regression <- function(input, output, session, filtered_data, filtered_his
     )
   }, ignoreInit = TRUE)
   
-  result <- shiny::eventReactive(input$reg_run, {
-    data <- if (input$reg_model == "cross") filtered_data() else filtered_history()
-    tests <- if (input$reg_model == "cross") input$reg_cross_tests else input$reg_panel_tests
-    tryCatch(
-      fit_regression(data, input$reg_y, input$reg_x, input$reg_model,
-                     year_effects = isTRUE(input$reg_year), robust = isTRUE(input$reg_robust), tests = tests),
-      error = function(e) shiny::validate(shiny::need(FALSE, conditionMessage(e)))
+  shiny::observeEvent(input$reg_clear_x, {
+    shiny::updateSelectizeInput(session, "reg_x", selected = character(0))
+  })
+  
+  ## Model selection settings
+  panel_test_settings <- shiny::reactive({
+    req(input$reg_y)
+    
+    list(
+      data = if (length(input$county_filter) > 0) filtered_history() else NULL,
+      dependent = input$reg_y,
+      predictors = input$reg_x,
+      year_effects = isTRUE(input$reg_year),
+      tests = input$reg_panel_tests
     )
   })
   
-  output$reg_summary <- shiny::renderText({
-    r <- result()
-    period <- paste(range(r$years), collapse = "–")
-    if (length(r$years) == 1) period <- as.character(r$years)
-    r2 <- if (is.finite(r$r_squared)) sprintf("%.3f", r$r_squared) else "N/A"
-    r2_label <- if (r$specification == "within") "within R-squared" else if (r$specification == "random") "RE transformed R-squared" else "R-squared"
-    paste0(names(regression_models)[match(r$specification, regression_models)], ", ", period,
-           ", ", nrow(r$model_data), " observations, ", r$n_counties, " counties, ",
-           r2_label, " = ", r2, ", ", r$se_label, " SEs")
+  ## Panel specification tests
+  panel_test_attempt <- shiny::eventReactive(input$reg_test_run, {
+    settings <- panel_test_settings()
+    if (is.null(settings$data) && length(settings$predictors) == 0) {
+      return(list(settings = settings, error = "Your model cannot be estimated because you haven't selected any county or explanatory variable."))
+    }
+    if (is.null(settings$data)) {
+      return(list(settings = settings, error = "Your model cannot be estimated because you haven't selected any county."))
+    }
+    if (length(settings$predictors) == 0) {
+      return(list(settings = settings, error = "Your model cannot be estimated because you haven't selected any explanatory variable."))
+    }
+    req(length(settings$tests) > 0)
+    
+    tryCatch({
+      test_result <- fit_regression(
+        settings$data, settings$dependent, settings$predictors,
+        specification = "pooling",
+        year_effects = settings$year_effects,
+        robust = FALSE,
+        tests = settings$tests
+      )
+      
+      list(
+        settings = settings,
+        diagnostics = test_result$diagnostics
+      )
+    }, error = function(e) {
+      list(settings = settings, error = conditionMessage(e))
+    })
   })
-  output$reg_formula <- shiny::renderText(result()$formula)
+  
+  ## Specification test results and error handling
+  panel_tests <- shiny::reactive({
+    r <- panel_test_attempt()
+    req(is.null(r$error))
+    r
+  })
+  
+  output$reg_test_error <- shiny::renderUI({
+    req(input$reg_structure == "panel")
+    r <- panel_test_attempt()
+    req(identical(r$settings, panel_test_settings()))
+    req(!is.null(r$error))
+    
+    shiny::div(
+      class = "alert alert-warning",
+      r$error
+    )
+  })
+  
+  reg_attempt <- shiny::eventReactive(input$reg_run, {
+    if (length(input$county_filter) == 0 && length(input$reg_x) == 0) {
+      return(list(error = "Your model cannot be estimated because you haven't selected any county or explanatory variable."))
+    }
+    if (length(input$county_filter) == 0) {
+      return(list(error = "Your model cannot be estimated because you haven't selected any county."))
+    }
+    if (length(input$reg_x) == 0) {
+      return(list(error = "Your model cannot be estimated because you haven't selected any explanatory variable."))
+    }
+    req(input$reg_structure)
+    specification <- if (input$reg_structure == "cross") "cross" else req(input$reg_model)
+    data <- if (specification == "cross") filtered_data() else filtered_history()
+    tests <- if (specification == "cross") input$reg_cross_tests else character(0)
+    
+    tryCatch(
+      fit_regression(
+        data, input$reg_y, input$reg_x, specification,
+        year_effects = isTRUE(input$reg_year),
+        robust = isTRUE(input$reg_robust),
+        tests = tests
+      ),
+      error = function(e) list(error = conditionMessage(e))
+    )
+  })
+  
+  ## Regression results and error handling
+  result <- shiny::reactive({
+    r <- reg_attempt()
+    shiny::req(is.null(r$error))
+    r
+  })
+  
+  output$reg_error <- shiny::renderUI({
+    r <- reg_attempt()
+    shiny::req(!is.null(r$error))
+    
+    shiny::div(
+      class = "alert alert-warning",
+      r$error
+    )
+  })
+  
+  ## Model summary
+  output$reg_summary <- shiny::renderUI({
+    r <- result()
+    period <- if (length(r$years) == 1) as.character(r$years) else paste(range(r$years), collapse = "–")
+    model_name <- names(regression_models)[match(r$specification, regression_models)]
+    r2 <- if (is.finite(r$r_squared)) sprintf("%.3f", r$r_squared) else "N/A"
+    year_effects <- grepl("factor(year)", r$formula, fixed = TRUE)
+    se_type <- if (r$se_label == "Conventional") "Conventional" else "Robust"
+    
+    shiny::div(
+      style = "font-size: 0.9rem; line-height: 1.8;",
+      shiny::h6("Summary"),
+      shiny::hr(style = "margin: 8px 0;"),
+      shiny::div(shiny::strong("Model: "), model_name),
+      shiny::div(shiny::strong("Period: "), period),
+      shiny::div(shiny::strong("Counties: "), r$n_counties),
+      shiny::div(shiny::strong("Observations: "), nrow(r$model_data)),
+      shiny::div(shiny::strong("Residual degrees of freedom: "), df.residual(r$model)),
+      shiny::div(shiny::strong("R²: "), r2),
+      if (r$specification != "cross") {
+        shiny::tagList(
+          shiny::div(shiny::strong("Panel structure: "),
+                     if (plm::is.pbalanced(r$model)) "Balanced" else "Unbalanced"),
+          shiny::div(shiny::strong("Year effects: "),
+                     if (year_effects) "Included" else "Excluded")
+        )
+      },
+      shiny::div(shiny::strong("Standard errors: "), se_type)
+    )
+  })
+  
+  ## Model equation
+  output$reg_formula <- shiny::renderUI({
+    r <- result()
+    panel <- r$specification != "cross"
+    index <- if (panel) "it" else "i"
+    predictors <- intersect(r$predictors, r$coefficients$Term)
+    time_invariant <- c("median_household_income", "homeownership_rate",
+                        "multifamily_share")
+    predictor_index <- ifelse(
+      predictors %in% time_invariant, "i", index
+    )
+    dependent <- paste0("\\text{", regression_label(r$dependent), "}_{", index, "}")
+    intercept <- if (r$specification == "within") "\\alpha_i" else "\\beta_0"
+    terms <- paste0(
+      "\\beta_{", seq_along(predictors), "}\\,",
+      "\\text{", regression_label(predictors), "}_{", predictor_index, "}"
+    )
+    rhs <- c(intercept, terms)
+    if (panel && grepl("factor(year)", r$formula, fixed = TRUE)) {
+      rhs <- c(rhs, "\\lambda_t")
+    }
+    if (r$specification == "random") {
+      rhs <- c(rhs, "u_i")
+    }
+    rhs <- c(rhs, paste0("\\epsilon_{", index, "}"))
+    rows <- split(rhs, ceiling(seq_along(rhs) / 2))
+    rows <- vapply(rows, paste, collapse = " + ", FUN.VALUE = character(1))
+    equation <- paste0(
+      "$$\\begin{aligned}",
+      dependent, " &= ",
+      paste(rows, collapse = " \\\\ &\\quad + "),
+      "\\end{aligned}$$"
+    )
+    shiny::withMathJax(
+      shiny::div(
+        style = "overflow-x: auto; font-size: 0.9rem;",
+        equation
+      )
+    )
+  })
+  
   output$reg_plot <- plotly::renderPlotly(make_chart_regression(result()))
   output$reg_table <- shiny::renderTable({
     d <- result()$coefficients
-    data.frame(Variable = regression_label(d$Term), Estimate = formatC(d$Estimate, digits = 4, format = "g"),
-               SE = formatC(d$SE, digits = 4, format = "g"),
-               `p-value` = formatC(d$p_value, digits = 4, format = "g"),
-               `CI lower` = formatC(d$Lower, digits = 4, format = "g"),
-               `CI upper` = formatC(d$Upper, digits = 4, format = "g"), check.names = FALSE)
-  }, striped = TRUE, bordered = TRUE, spacing = "s")
+    significance <- ifelse(d$p_value < 0.001, "***",
+                           ifelse(d$p_value < 0.01, "**",
+                                  ifelse(d$p_value < 0.05, "*", "")))
+    p_values <- ifelse(
+      d$p_value < 0.0001,
+      formatC(d$p_value, digits = 2, format = "e"),
+      sprintf("%.4f", d$p_value)
+    )
+    data.frame(
+      Variable = regression_label(d$Term),
+      Estimate = formatC(d$Estimate, digits = 4, format = "g"),
+      `Std. Error` = formatC(d$SE, digits = 4, format = "g"),
+      Statistic = sprintf("%.3f", d$Statistic),
+      `p-value` = p_values,
+      Signif. = significance,
+      check.names = FALSE
+    )
+  }, striped = TRUE, bordered = FALSE, spacing = "s")
+  
   output$reg_omitted <- shiny::renderText({
-    omitted <- result()$omitted
-    if (length(omitted)) paste("Not estimated (time-invariant or collinear):", paste(regression_label(omitted), collapse = ", ")) else ""
+    r <- result()
+    omitted <- r$omitted
+    
+    if (!length(omitted)) return("")
+    
+    time_invariant <- c(
+      "median_household_income",
+      "homeownership_rate",
+      "multifamily_share"
+    )
+    
+    absorbed <- if (r$specification == "within") intersect(omitted, time_invariant) else character(0)
+    other <- setdiff(omitted, absorbed)
+    messages <- character(0)
+    
+    if (length(absorbed)) {
+      messages <- c(messages, paste0(
+        paste(regression_label(absorbed), collapse = ", "),
+        " cannot be estimated with county fixed effects because their values are constant over the observed period. Including them would only make the model remove these variables entirely."
+      ))
+    }
+    
+    if (length(other)) {
+      messages <- c(messages, paste0(
+        "The following variables were omitted due to perfect multicollinearity, where their values are linearly dependent on other variables, making it impossible to estimate their individual coefficients:",
+        paste(regression_label(other), collapse = ", "), "."
+      ))
+    }
+    
+    paste(messages, collapse = " ")
   })
-  output$reg_diagnostics_heading <- shiny::renderUI({
-    if (!is.null(result()$diagnostics)) shiny::h4("Specification Tests")
+  
+  output$reg_diagnostics_heading <- shiny::renderText({
+    if (input$reg_structure == "panel") "Specification Tests" else "Regression Diagnostics"
   })
-  output$reg_diagnostics <- shiny::renderTable(result()$diagnostics, digits = 4, striped = TRUE)
+  
+  ## Interpreting model selection tests
+  output$reg_selection_guidance <- shiny::renderUI({
+    req(input$reg_structure == "panel")
+    tests <- panel_tests()
+    req(identical(tests$settings, panel_test_settings()))
+    d <- tests$diagnostics
+    req(!is.null(d))
+    p_f <- d[["p-value"]][match("FE vs. pooled F-test", d$Test)]
+    p_lm <- d[["p-value"]][match("Random effects LM test", d$Test)]
+    p_hausman <- d[["p-value"]][match("Hausman test", d$Test)]
+    alpha <- 0.05
+    if (anyNA(c(p_f, p_lm, p_hausman))) {
+      guidance <- "You need the results of all three specification tests to continue forward with picking the model."
+    } else if (p_f >= alpha && p_lm >= alpha && p_hausman >= alpha) {
+      guidance <- "Stick to the Pooled OLS model. There is not enough statistical evidence to justify using either county fixed or random effects."
+    } else if (p_f < alpha && p_lm >= alpha) {
+      guidance <- "Use the fixed effects model. The F-test shows evidence for fixed effects, while the BP-LM test does not give enough evidence for random effects."
+    } else if (p_lm < alpha && p_hausman >= alpha) {
+      guidance <- "Use the random effects model. The BP-LM test shows evidence for random effects and the Hausman test does not reject this specification."
+    } else if (p_f < alpha && p_hausman < alpha) {
+      guidance <- "Use the fixed effects model. The F-test shows evidence for fixed effects, and the Hausman test rejects the random effects specification."
+    } else {
+      guidance <- "There are conflicting results in these tests. Check your model again."
+    }
+    
+    shiny::div(
+      class = "border rounded p-3",
+      shiny::h5("What model should I use?"),
+      shiny::p(guidance)
+    )
+  })
+  
+  output$reg_diagnostics <- shiny::renderTable({
+    if (input$reg_structure == "panel") {
+      tests <- panel_tests()
+      validate(need(
+        identical(tests$settings, panel_test_settings()),
+        "Run specification tests again for the updated model."
+      ))
+      d <- tests$diagnostics
+    } else {
+      r <- result()
+      req(r$specification == "cross")
+      d <- r$diagnostics
+    }
+    req(!is.null(d))
+    
+    d[["p-value"]] <- ifelse(
+      is.na(d[["p-value"]]), "N/A",
+      ifelse(d[["p-value"]] < 0.0001, "<0.0001",
+             sprintf("%.4f", d[["p-value"]]))
+    )
+    d$Statistic[!is.finite(d$Statistic)] <- NA_real_
+    if (all(is.na(d$Status) | d$Status == "")) {
+      d$Status <- NULL
+    }
+    d
+  }, striped = TRUE, na = "N/A")
 }

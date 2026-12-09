@@ -26,7 +26,12 @@ scatter_variables <- c(
   "Multifamily housing share" = "multifamily_share"
 )
 
-scatter_size_variables <- c("Uniform size" = "none", scatter_variables)
+scatter_size_variables <- c(
+  "None" = "none",
+  "Population" = "population",
+  "EV registrations" = "ev_registrations",
+  "Public charging ports" = "charging_ports"
+)
 
 ## Formatting the selected variables
 scatter_label <- function(variable) {
@@ -190,8 +195,12 @@ make_chart_scatter <- function(
       marker_settings$opacity <- 0.6
       
       chart_data$hover <- paste0(
-        chart_data$hover, "<br>Bubble size: ", scatter_label(size_variable),
-        " = ", scatter_format(chart_data$size_value, size_variable)
+        chart_data$hover, "<br>",
+        switch(size_variable,
+               population = "Population",
+               ev_registrations = "No. of EV registrations",
+               charging_ports = "No. of public charging ports"),
+        ": ", scatter_format(chart_data$size_value, size_variable)
       )
     }
     
@@ -256,4 +265,57 @@ make_chart_scatter <- function(
       annotations = chart_annotations
     ) %>%
     plotly::config(displaylogo = FALSE, responsive = TRUE)
+}
+
+# ==============================================================================
+# UI
+panel_scatter <- function() {
+  nav_panel(
+    title = "Bivariate Charts",
+    layout_columns(
+      fill = FALSE, col_widths = c(4, 4, 4),
+      selectInput(
+        "scatter_x", "X-axis:",
+        choices = scatter_variables,
+        selected = "ev_per_1000"
+      ),
+      selectInput(
+        "scatter_y", "Y-axis:",
+        choices = scatter_variables,
+        selected = "ports_per_1000"
+      ),
+      selectInput(
+        "scatter_size", "Point size:",
+        choices = scatter_size_variables,
+        selected = "none"
+      )
+    ),
+    layout_columns(
+      fill = FALSE, col_widths = c(3, 3, 3, 3),
+      checkboxInput("scatter_fit", "Fitted regression line", TRUE),
+      checkboxInput("scatter_ci", "95% confidence interval", FALSE),
+      checkboxInput("scatter_labels", "Show county labels", FALSE),
+    ),
+    plotlyOutput("chart_scatter_output", height = "600px")
+  )
+}
+
+# ==============================================================================
+# Server
+setup_scatter <- function(input, output, filtered_data, dashboard_data) {
+  output$chart_scatter_output <- renderPlotly({
+    req(input$scatter_x, input$scatter_y, input$scatter_size)
+    
+    make_chart_scatter(
+      data = filtered_data(),
+      reference_data = dashboard_data,
+      x_variable = input$scatter_x,
+      y_variable = input$scatter_y,
+      size_variable = input$scatter_size,
+      show_fit = input$scatter_fit,
+      show_ci = input$scatter_ci,
+      show_labels = input$scatter_labels,
+      highlight_county = "none"
+    )
+  })
 }
