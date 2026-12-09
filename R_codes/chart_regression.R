@@ -325,8 +325,10 @@ regression_panel <- function() {
             "Explanatory variables",
             choices = regression_variables[regression_variables != "ports_per_1000"],
             selected = c(
-              "ev_per_1000", "median_household_income", "population_density",
-              "homeownership_rate", "multifamily_share"
+              "ev_per_1000",
+              "median_household_income",
+              "population_density",
+              "homeownership_rate"
             ),
             multiple = TRUE,
             options = list(plugins = list("remove_button")),
