@@ -407,11 +407,6 @@ ui <- page_navbar(
       card_header("County-Level Statistics"),
       card_body(
         gap = "0.25rem",
-        p(
-          "County-level measurements for the selected January snapshot.",
-          class = "chart-subtitle",
-          style = "margin: 0;"
-        ),
         DTOutput("county_table", fill = FALSE)
       ),
       card_footer("Sources: DFW Clean Cities, AFDC and U.S. Census Bureau.")
