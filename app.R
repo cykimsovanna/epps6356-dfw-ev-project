@@ -461,13 +461,29 @@ server <- function(input, output, session) {
   
   ## Map summary
   output$vb_map_counties <- renderText(nrow(filtered_map_sf()))
+  additive_metrics <- c(
+    "ev_registrations", "charging_stations", "charging_ports",
+    "level1_ports", "level2_ports", "dc_fast_ports", "population"
+  )
   output$vb_map_metric_title <- renderText({
-    paste("Median", get_metric_label(input$map_metric))
+    metric <- input$map_metric
+    req(metric)
+    if (metric %in% additive_metrics) {
+      paste("Total", get_metric_label(metric))
+    } else {
+      paste0(get_metric_label(metric), " (county median)")
+    }
   })
   output$vb_map_median <- renderText({
-    req(input$map_metric)
-    vals <- st_drop_geometry(filtered_map_sf())[[input$map_metric]]
-    format_metric_values(median(vals, na.rm = TRUE), input$map_metric)
+    metric <- input$map_metric
+    req(metric)
+    vals <- st_drop_geometry(filtered_map_sf())[[metric]]
+    value <- if (metric %in% additive_metrics) {
+      reported_sum(vals)
+    } else {
+      median(vals, na.rm = TRUE)
+    }
+    format_metric_values(value, metric)
   })
   
   ## Choropleth map

@@ -28,6 +28,42 @@ regression_label <- function(term) {
   sub("^factor\\(year\\)", "Year ", label)
 }
 
+## Variance inflation factors
+calculate_vif <- function(model, predictors) {
+  x <- model.matrix(model)
+  x <- x[, intersect(colnames(x), names(coef(model))), drop = FALSE]
+  
+  ## Account for the intercept, if present
+  if ("(Intercept)" %in% colnames(x)) {
+    intercept <- x[, "(Intercept)", drop = FALSE]
+    x <- x[, colnames(x) != "(Intercept)", drop = FALSE]
+    x <- qr.resid(qr(intercept), x)
+  }
+  
+  predictors <- intersect(predictors, colnames(x))
+  if (!length(predictors)) return(NULL)
+  
+  ## Standardize column magnitudes
+  x <- sweep(x, 2, sqrt(colSums(x^2)), "/")
+  
+  vif <- vapply(predictors, function(variable) {
+    y <- x[, variable]
+    others <- x[, colnames(x) != variable, drop = FALSE]
+    
+    if (ncol(others) == 0) return(1)
+    
+    residuals <- lm.fit(others, y)$residuals
+    sum(y^2) / sum(residuals^2)
+  }, numeric(1))
+  
+  data.frame(
+    Variable = regression_label(predictors),
+    VIF = round(unname(vif), 3),
+    Tolerance = round(1 / unname(vif), 3)
+  )
+}
+
+## Fitting regression
 fit_regression <- function(data, dependent, predictors, specification,
                            year_effects = TRUE, robust = TRUE, tests = character(0)) {
   predictors <- unique(predictors)
@@ -56,6 +92,11 @@ fit_regression <- function(data, dependent, predictors, specification,
   if (panel && (length(years) < 2 || n_counties < 2)) stop("Panel models require multiple years and counties.")
   if (panel && robust && n_counties < 3) stop("County-clustered errors require at least three counties.")
   if (length(unique(model_data[[dependent]])) < 2) stop("The dependent variable has no variation.")
+  if (specification == "within" &&
+      all(vapply(split(model_data[[dependent]], model_data$county),
+                 function(x) length(unique(x)) < 2, logical(1)))) {
+    stop("The dependent variable has no variation at all over time across your selected counties. Try selecting another dependent variable or estimator.")
+  }
   if (!panel && length(years) != 1) stop("Cross-sectional OLS requires one year.")
   if (anyDuplicated(model_data[c("county", "year")])) stop("Duplicate county-year observations.")
   
@@ -115,11 +156,17 @@ fit_regression <- function(data, dependent, predictors, specification,
                        lm = plm::plmtest(fit_panel("pooling"), effect = "individual", type = "bp"),
                        hausman = plm::phtest(fit_panel("within"), fit_panel("random"))
       )
-      data.frame(Test = unname(test_labels[test]),
-                 Statistic = signif(unname(result$statistic)[1], 4),
-                 `p-value` = result$p.value,
-                 Status = if (is.finite(result$p.value)) "" else "Unavailable",
-                 check.names = FALSE)
+      statistic <- unname(result$statistic)[1]
+      valid_test <- is.finite(statistic) && is.finite(result$p.value)
+      
+      data.frame(
+        Test = unname(test_labels[test]),
+        Statistic = if (valid_test) signif(statistic, 4) else NA_real_,
+        `p-value` = if (valid_test) result$p.value else NA_real_,
+        Status = if (valid_test) "" else "Unavailable",
+        check.names = FALSE
+      )
+      
     }, error = function(e) {
       data.frame(Test = unname(test_labels[test]), Statistic = NA_real_,
                  `p-value` = NA_real_, Status = conditionMessage(e), check.names = FALSE)
@@ -228,7 +275,7 @@ regression_panel <- function() {
             "Significance levels: *** 0.001, ** 0.01, * 0.05",
             class = "chart-caption"
           ),
-          shiny::textOutput("reg_omitted")
+          shiny::uiOutput("reg_omitted")
         ),
         
         bslib::card(
@@ -237,6 +284,12 @@ regression_panel <- function() {
           shiny::uiOutput("reg_test_error"),
           shiny::tableOutput("reg_diagnostics"),
           shiny::uiOutput("reg_selection_guidance")
+        ),
+        bslib::card(
+          fill = FALSE,
+          bslib::card_header("Multicollinearity Diagnostics"),
+          shiny::tableOutput("reg_vif"),
+          shiny::uiOutput("reg_vif_guidance")
         )
       ),
       
@@ -523,10 +576,12 @@ setup_regression <- function(input, output, session, filtered_data, filtered_his
     )
     dependent <- paste0("\\text{", regression_label(r$dependent), "}_{", index, "}")
     intercept <- if (r$specification == "within") "\\alpha_i" else "\\beta_0"
-    terms <- paste0(
-      "\\beta_{", seq_along(predictors), "}\\,",
-      "\\text{", regression_label(predictors), "}_{", predictor_index, "}"
-    )
+    terms <- if (length(predictors) > 0) {
+      paste0(
+        "\\beta_{", seq_along(predictors), "}\\,",
+        "\\text{", regression_label(predictors), "}_{", predictor_index, "}"
+      )
+    } else character(0)
     rhs <- c(intercept, terms)
     if (panel && grepl("factor(year)", r$formula, fixed = TRUE)) {
       rhs <- c(rhs, "\\lambda_t")
@@ -573,12 +628,50 @@ setup_regression <- function(input, output, session, filtered_data, filtered_his
     )
   }, striped = TRUE, bordered = FALSE, spacing = "s")
   
-  output$reg_omitted <- shiny::renderText({
+  ## Multicollinearity diagnostics
+  output$reg_vif <- shiny::renderTable({
+    r <- result()
+    d <- calculate_vif(r$model, r$predictors)
+    validate(need(!is.null(d), "No estimable explanatory variables."))
+    d
+  }, striped = TRUE, digits = 3)
+  
+  output$reg_vif_guidance <- shiny::renderUI({
+    r <- result()
+    d <- calculate_vif(r$model, r$predictors)
+    req(!is.null(d))
+    high <- d$Variable[which(d$VIF >= 10)]
+    moderate <- d$Variable[which(d$VIF >= 5 & d$VIF < 10)]
+    
+    guidance <- if (length(high) > 0) {
+      shiny::tagList(
+        shiny::p("Yes, your model may have a serious problem with multicollinearity, given that the following explanatory variables have a VIF of 10 or higher."),
+        shiny::p(
+          "Check these variables: ", shiny::strong(paste(high, collapse = ", ")), ". ",
+          "Remove some of these highly correlated variables if they are not necessary for your model."
+        )
+      )
+    } else if (length(moderate) > 0) {
+      shiny::tagList(
+        shiny::p("Your model may have a problem with multicollinearity, given that the following explanatory variables have a VIF between 5 and 10."),
+        shiny::p("Check these variables: ", shiny::strong(paste(moderate, collapse = ", ")), "."),
+      )
+    } else {
+      shiny::p("All of your explanatory variables have a VIF below 5. Your model is fine.")
+    }
+    
+    shiny::div(
+      class = "border rounded p-3",
+      shiny::h5("Does my model suffer from multicollinearity?"),
+      guidance
+    )
+  })
+  
+  ## Omitted
+  output$reg_omitted <- shiny::renderUI({
     r <- result()
     omitted <- r$omitted
-    
     if (!length(omitted)) return("")
-    
     time_invariant <- c(
       "median_household_income",
       "homeownership_rate",
@@ -603,7 +696,10 @@ setup_regression <- function(input, output, session, filtered_data, filtered_his
       ))
     }
     
-    paste(messages, collapse = " ")
+    shiny::div(
+      class = "alert alert-warning",
+      paste(messages, collapse = " ")
+    )
   })
   
   output$reg_diagnostics_heading <- shiny::renderText({
