@@ -12,6 +12,7 @@ library(DT)
 library(tigris)
 
 # Chart scripts
+source("R_codes/home_page.R")
 source("R_codes/chart_scatter.R")
 source("R_codes/chart_bubble.R")
 source("R_codes/chart_circular.R")
@@ -112,6 +113,8 @@ navigation_color <- rgb(
 )
 
 ui <- page_navbar(
+  id = "main_nav",
+  selected = "home",
   title = "Electric Vehicle Adoption & Infrastructure in North Central Texas",
   theme = ev_bs_theme,
   navbar_options = navbar_options(
@@ -198,6 +201,8 @@ ui <- page_navbar(
     "))
   ),
   sidebar = sidebar(
+    id = "main_sidebar",
+    open = FALSE,
     width = 300,
     bg = navigation_color,
     fg = "white",
@@ -223,6 +228,9 @@ ui <- page_navbar(
     ),
     hr(),
   ),
+  
+  ## Home page
+  home_page(),
   
   ## Overview and charts
   nav_panel(
@@ -414,6 +422,12 @@ ui <- page_navbar(
 # ==============================================================================
 # Server
 server <- function(input, output, session) {
+  ## Sidebar visibility
+  observeEvent(input$main_nav, {
+    bslib::toggle_sidebar(
+      "main_sidebar", open = input$main_nav != "home"
+    )
+  })
   ## County and year filters
   observeEvent(input$reset_counties, {
     updateCheckboxGroupInput(
