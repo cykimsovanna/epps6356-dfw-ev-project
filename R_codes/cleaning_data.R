@@ -90,7 +90,7 @@ library(ggplot2)
 #   ports from recorded charging stations, even though their value is not 
 #   imputed as zero.
 # - Only 12 of the 16 counties have complete charging infrastructure data 
-#   across all five January snapshots; these include Erath (2022), Palo Pinto
+#   across all five January snapshots; these exclude Erath (2022), Palo Pinto
 #   (2022-2023), Somervell (from 2022-2024) and Wise (2022).
 # - EV registrations per 1,000 residents is a population-adjusted measure, 
 #   not an EV adoption rate.
